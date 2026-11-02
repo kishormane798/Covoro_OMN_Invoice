@@ -116,9 +116,12 @@ export type InvoiceIssueTimeScenario = {
 };
 
 /**
- * Optional `hh:mm:ss` (00–23 : 00–59 : 00–59).
- * Valid time and a blank cell are accepted. Hour 24, minute 60, second 60,
- * a minus sign, and a special symbol on the hour, minute, or second are rejected.
+ * Optional `hh:mm:ss` (00–23 : 00–59 : 00–59), plus optional fractional
+ * seconds and an optional zone (`Z` or ±hh:mm).
+ * Valid time, a blank cell, and whitespace-only are accepted. Hour 24,
+ * minute 60, second 60, a minus sign on the clock, a special symbol, plain
+ * text, 12-hour AM/PM, other shapes (`hh:mm`, digits only, dashes), a bare
+ * decimal, a letter in the fraction, and a malformed zone are rejected.
  */
 export function createInvoiceIssueTimeScenarios(): InvoiceIssueTimeScenario[] {
   return [
@@ -186,6 +189,126 @@ export function createInvoiceIssueTimeScenarios(): InvoiceIssueTimeScenario[] {
       title:
         "Invoice Issue Time 08:30:@5 should be rejected with an error. (Invoice Issue Time)",
       value: "08:30:@5",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time tesr2345 should be rejected with an error. (Invoice Issue Time)",
+      value: "tesr2345",
+      shouldError: true,
+    },
+    {
+      title:
+        "A whitespace-only Invoice Issue Time should be accepted. (Invoice Issue Time)",
+      value: "        ",
+      shouldError: false,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15 AM should be rejected with an error. (Invoice Issue Time)",
+      value: "08:30:15 AM",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 8:30 PM should be rejected with an error. (Invoice Issue Time)",
+      value: "8:30 PM",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30 should be rejected with an error. (Invoice Issue Time)",
+      value: "08:30",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 083015 should be rejected with an error. (Invoice Issue Time)",
+      value: "083015",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 08-30-15 should be rejected with an error. (Invoice Issue Time)",
+      value: "08-30-15",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15.5 should be accepted. (Invoice Issue Time)",
+      value: "08:30:15.5",
+      shouldError: false,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15.123 should be accepted. (Invoice Issue Time)",
+      value: "08:30:15.123",
+      shouldError: false,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15Z should be accepted. (Invoice Issue Time)",
+      value: "08:30:15Z",
+      shouldError: false,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15+04:00 should be accepted. (Invoice Issue Time)",
+      value: "08:30:15+04:00",
+      shouldError: false,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15-05:00 should be accepted. (Invoice Issue Time)",
+      value: "08:30:15-05:00",
+      shouldError: false,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15.123+04:00 should be accepted. (Invoice Issue Time)",
+      value: "08:30:15.123+04:00",
+      shouldError: false,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15. should be rejected with an error. (Invoice Issue Time)",
+      value: "08:30:15.",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15.12a should be rejected with an error. (Invoice Issue Time)",
+      value: "08:30:15.12a",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15+4:00 should be rejected with an error. (Invoice Issue Time)",
+      value: "08:30:15+4:00",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15+04 should be rejected with an error. (Invoice Issue Time)",
+      value: "08:30:15+04",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15+04:60 should be rejected with an error. (Invoice Issue Time)",
+      value: "08:30:15+04:60",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15+0400 should be rejected with an error. (Invoice Issue Time)",
+      value: "08:30:15+0400",
+      shouldError: true,
+    },
+    {
+      title:
+        "Invoice Issue Time 08:30:15GMT should be rejected with an error. (Invoice Issue Time)",
+      value: "08:30:15GMT",
       shouldError: true,
     },
   ];
