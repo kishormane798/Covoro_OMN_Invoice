@@ -8,11 +8,14 @@ from __future__ import annotations
 import json
 import os
 import random
+import re
 import string
 import sys
 import time
 import base64
-from datetime import datetime, timedelta
+import zipfile
+import xml.etree.ElementTree as ET
+from datetime import date, datetime, timedelta
 
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
@@ -834,6 +837,310 @@ def cmd_expand_single_item_invoices(args: list[str]) -> None:
                 "firstInvoiceNumber": first_invoice,
                 "lastInvoiceNumber": last_invoice,
                 "batchPrefix": prefix,
+            }
+        )
+    )
+
+
+_SS_NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+_REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+_PKG_NS = "{http://schemas.openxmlformats.org/package/2006/relationships}"
+_ROW_RE = re.compile(r'<row\b[^>]*\br="(\d+)"[^>]*>.*?</row>', re.DOTALL)
+_CELL_RE = re.compile(
+    r'<c r="([A-Z]+)\d+"([^>]*?)(?:/>|>(.*?)</c>)',
+    re.DOTALL,
+)
+
+
+def _xml_escape(text: str) -> str:
+    return (
+        str(text)
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+
+def _excel_date_serial(ymd: str) -> int:
+    year_s, month_s, day_s = ymd.split("-")
+    return (date(int(year_s), int(month_s), int(day_s)) - date(1899, 12, 30)).days
+
+
+def _col_rank(letters: str) -> int:
+    rank = 0
+    for ch in letters:
+        rank = rank * 26 + (ord(ch) - 64)
+    return rank
+
+
+def _worksheet_part(zf: zipfile.ZipFile, sheet_name: str) -> str:
+    workbook = ET.fromstring(zf.read("xl/workbook.xml"))
+    rels = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+    rel_id = None
+    for sheet in workbook.findall(f"{_SS_NS}sheets/{_SS_NS}sheet"):
+        if sheet.get("name") == sheet_name:
+            rel_id = sheet.get(f"{_REL_NS}id")
+            break
+    if not rel_id:
+        fail(f"Sheet '{sheet_name}' not found in workbook.xml")
+    target = None
+    for rel in rels.findall(f"{_PKG_NS}Relationship"):
+        if rel.get("Id") == rel_id:
+            target = rel.get("Target")
+            break
+    if not target:
+        fail(f"No worksheet target for {sheet_name} ({rel_id})")
+    target = target.lstrip("/")
+    if not target.startswith("xl/"):
+        target = "xl/" + target.lstrip("./")
+    return target.replace("\\", "/")
+
+
+def _shared_string_list(zf: zipfile.ZipFile) -> list[str]:
+    if "xl/sharedStrings.xml" not in zf.namelist():
+        return []
+    root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+    values: list[str] = []
+    for si in root.findall(f"{_SS_NS}si"):
+        parts = [node.text or "" for node in si.iter(f"{_SS_NS}t")]
+        values.append("".join(parts))
+    return values
+
+
+def _header_column_letters(header_row_xml: str, strings: list[str]) -> dict[str, str]:
+    found: dict[str, str] = {}
+    for match in _CELL_RE.finditer(header_row_xml):
+        col, attrs, inner = match.group(1), match.group(2) or "", match.group(3)
+        if inner is None:
+            continue
+        label = ""
+        if 't="s"' in attrs:
+            value_match = re.search(r"<v>(\d+)</v>", inner)
+            if not value_match:
+                continue
+            index = int(value_match.group(1))
+            if index < len(strings):
+                label = strings[index]
+        elif "t=\"inlineStr\"" in attrs or "t='inlineStr'" in attrs:
+            text_match = re.search(r"<t[^>]*>(.*?)</t>", inner, re.DOTALL)
+            label = text_match.group(1) if text_match else ""
+        else:
+            continue
+        key = normalize(label)
+        if key and key not in found:
+            found[key] = col
+    return found
+
+
+def _shift_row_xml(row_xml: str, src: int, dst: int) -> str:
+    if src == dst:
+        return row_xml
+    row_xml = re.sub(
+        rf'(<row\b[^>]*\br="){src}(")',
+        rf"\g<1>{dst}\2",
+        row_xml,
+        count=1,
+    )
+    return re.sub(
+        rf'(\br="[A-Z]+){src}(")',
+        rf"\g<1>{dst}\2",
+        row_xml,
+    )
+
+
+def _upsert_cell(row_xml: str, col: str, row_num: int, attrs: str, body: str) -> str:
+    ref = f"{col}{row_num}"
+    pattern = re.compile(
+        rf'<c r="{re.escape(ref)}"([^>]*?)(?:/>|>.*?</c>)',
+        re.DOTALL,
+    )
+    match = pattern.search(row_xml)
+    style = ""
+    if match:
+        style_match = re.search(r'\ss="(\d+)"', match.group(1))
+        if style_match:
+            style = f' s="{style_match.group(1)}"'
+    cell = f'<c r="{ref}"{style}{attrs}>{body}</c>'
+    if match:
+        return row_xml[: match.start()] + cell + row_xml[match.end() :]
+    return row_xml.replace("</row>", cell + "</row>", 1)
+
+
+def _row_has_invoice_value(row_xml: str, invoice_col: str, row_number: int) -> bool:
+    """Template placeholder rows have a styled Invoice Number cell and no value."""
+    ref = f"{invoice_col}{row_number}"
+    match = re.search(
+        rf'<c r="{re.escape(ref)}"([^>]*?)(?:/>|>(.*?)</c>)',
+        row_xml,
+        re.DOTALL,
+    )
+    if not match or match.group(2) is None:
+        return False
+    inner = match.group(2)
+    return "<v>" in inner or "<t" in inner
+
+
+def _max_col_letter(row_xml: str) -> str:
+    letters = re.findall(r'\br="([A-Z]+)\d+"', row_xml)
+    if not letters:
+        return "A"
+    return max(letters, key=_col_rank)
+
+
+def _write_sheet_into_xlsx(src_path: str, sheet_part: str, sheet_xml: str, out_path: str) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    with zipfile.ZipFile(src_path, "r") as source, zipfile.ZipFile(
+        out_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=1
+    ) as target:
+        for info in source.infolist():
+            payload = sheet_xml.encode("utf-8") if info.filename == sheet_part else source.read(info.filename)
+            target.writestr(info.filename, payload)
+
+
+def cmd_tile_stored_single_item_block(args: list[str]) -> None:
+    """
+    Copy-paste data rows from a stored single-item block (usually 10,000).
+
+    Counts below the block use the first rows. Larger counts repeat the block.
+    Invoice numbers become {prefix}-1 … {prefix}-N. Issue date and time are
+    restamped unless keepDates=1 (used when building the stored block itself).
+    """
+    if len(args) < 4:
+        fail(
+            "Usage: tile_stored_single_item_block <storedPath> <outPath> <invoiceCount> "
+            "<batchPrefix> [issueDateYmd] [issueTime] [keepDates 0|1]"
+        )
+    stored_path, out_path, count_s, batch_prefix = args[:4]
+    issue_date = args[4].strip() if len(args) > 4 else ""
+    issue_time = args[5].strip() if len(args) > 5 else ""
+    keep_dates = len(args) > 6 and args[6].strip() == "1"
+    invoice_count = int(count_s)
+    if invoice_count < 1:
+        fail(f"invoiceCount must be >= 1, got {invoice_count}")
+    if not os.path.isfile(stored_path):
+        fail(f"Stored block not found: {stored_path}")
+    data_row = 6
+    header_row = 4
+    last_row = data_row + invoice_count - 1
+    if last_row > _EXCEL_MAX_ROW:
+        fail(
+            f"{invoice_count} invoices from row {data_row} exceeds Excel max row "
+            f"{_EXCEL_MAX_ROW}"
+        )
+
+    with zipfile.ZipFile(stored_path, "r") as zf:
+        sheet_part = _worksheet_part(zf, "E Invoice")
+        strings = _shared_string_list(zf)
+        sheet_xml = zf.read(sheet_part).decode("utf-8")
+
+    sheet_data = re.search(r"(<sheetData[^>]*>)(.*?)(</sheetData>)", sheet_xml, re.DOTALL)
+    if not sheet_data:
+        fail(f"{sheet_part} has no sheetData")
+
+    header_xml = None
+    block: list[tuple[int, str]] = []
+    prefix_rows: list[str] = []
+    for match in _ROW_RE.finditer(sheet_data.group(2)):
+        row_number = int(match.group(1))
+        row_xml = match.group(0)
+        if row_number == header_row:
+            header_xml = row_xml
+        if row_number < data_row:
+            prefix_rows.append(row_xml)
+        else:
+            block.append((row_number, row_xml))
+    if header_xml is None:
+        fail(f"Header row {header_row} not found in {sheet_part}")
+    if not block:
+        fail(f"No data rows at or below row {data_row} in {stored_path}")
+
+    columns = _header_column_letters(header_xml, strings)
+    invoice_col = columns.get(normalize("Invoice Number"))
+    date_col = columns.get(normalize("Invoice Issue Date"))
+    time_col = columns.get(normalize("Invoice Issue Time"))
+    if not invoice_col:
+        fail("Invoice Number column not found on the stored block")
+    if not keep_dates and not date_col:
+        fail("Invoice Issue Date column not found on the stored block")
+    block = [
+        pair
+        for pair in block
+        if _row_has_invoice_value(pair[1], invoice_col, pair[0])
+    ]
+    if not block:
+        fail(f"No invoice rows found in {stored_path}")
+
+    date_serial = None if keep_dates else str(_excel_date_serial(issue_date))
+    escaped_time = None if keep_dates or not issue_time or not time_col else _xml_escape(issue_time)
+    block_len = len(block)
+    emitted: list[str] = []
+    for index in range(invoice_count):
+        src_row, src_xml = block[index % block_len]
+        dst_row = data_row + index
+        row_xml = _shift_row_xml(src_xml, src_row, dst_row)
+        row_xml = _upsert_cell(
+            row_xml,
+            invoice_col,
+            dst_row,
+            ' t="inlineStr"',
+            f'<is><t xml:space="preserve">{_xml_escape(f"{batch_prefix}-{index + 1}")}</t></is>',
+        )
+        if date_serial is not None and date_col:
+            row_xml = _upsert_cell(row_xml, date_col, dst_row, "", f"<v>{date_serial}</v>")
+        if escaped_time is not None and time_col:
+            row_xml = _upsert_cell(
+                row_xml,
+                time_col,
+                dst_row,
+                ' t="inlineStr"',
+                f'<is><t xml:space="preserve">{escaped_time}</t></is>',
+            )
+        emitted.append(row_xml)
+        done = index + 1
+        if done % 5_000 == 0 or done == invoice_count:
+            print(
+                f"  tile_stored_single_item_block: {done}/{invoice_count}...",
+                file=sys.stderr,
+                flush=True,
+            )
+
+    new_inner = "".join(prefix_rows) + "".join(emitted)
+    new_sheet = sheet_xml[: sheet_data.start(2)] + new_inner + sheet_xml[sheet_data.end(2) :]
+    last_col = _max_col_letter(emitted[-1])
+    dimension_ref = f"A1:{last_col}{last_row}"
+    if re.search(r"<dimension\b[^>]*/>", new_sheet):
+        new_sheet = re.sub(
+            r"<dimension\b[^>]*/>",
+            f'<dimension ref="{dimension_ref}"/>',
+            new_sheet,
+            count=1,
+        )
+    elif re.search(r"<dimension\b[^>]*>.*?</dimension>", new_sheet, re.DOTALL):
+        new_sheet = re.sub(
+            r"<dimension\b[^>]*>.*?</dimension>",
+            f'<dimension ref="{dimension_ref}"/>',
+            new_sheet,
+            count=1,
+            flags=re.DOTALL,
+        )
+
+    print(
+        f"  tile_stored_single_item_block: saving {out_path}...",
+        file=sys.stderr,
+        flush=True,
+    )
+    _write_sheet_into_xlsx(stored_path, sheet_part, new_sheet, out_path)
+    print(
+        json.dumps(
+            {
+                "ok": True,
+                "filePath": os.path.abspath(out_path),
+                "invoiceCount": invoice_count,
+                "blockRows": block_len,
+                "firstInvoiceNumber": f"{batch_prefix}-1",
+                "lastInvoiceNumber": f"{batch_prefix}-{invoice_count}",
+                "batchPrefix": batch_prefix,
             }
         )
     )
@@ -2585,6 +2892,9 @@ def main() -> None:
         return
     if command == "expand_single_item_invoices":
         cmd_expand_single_item_invoices(args)
+        return
+    if command == "tile_stored_single_item_block":
+        cmd_tile_stored_single_item_block(args)
         return
     if command == "read_e_invoice_headers":
         cmd_read_e_invoice_headers(args)

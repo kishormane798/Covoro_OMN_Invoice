@@ -1118,6 +1118,159 @@ export function applyInvoiceCalculationsToFile(
   }
 }
 
+/**
+ * Clone data row 6 into `invoiceCount` distinct single-item invoices.
+ * Totals stay as on the seed row. Invoice numbers become `{seed}-1` … `{seed}-N`.
+ * Use this above a few hundred rows — `apply_calculations` stops at 500.
+ */
+export function expandSingleItemInvoices(
+  filePath: string,
+  invoiceCount: number,
+  timeoutMs = 300_000
+): {
+  filePath: string;
+  invoiceCount: number;
+  firstInvoiceNumber: string;
+  lastInvoiceNumber: string;
+  batchPrefix: string;
+} {
+  if (!Number.isInteger(invoiceCount) || invoiceCount < 1) {
+    throw new Error(
+      `expandSingleItemInvoices: invoiceCount must be an integer >= 1, got ${invoiceCount}`
+    );
+  }
+  const scriptPath = path.join(process.cwd(), "utils", "excel", "invoice_excel_writer.py");
+  if (!fs.existsSync(scriptPath)) {
+    throw new Error(`Python writer script not found at: ${scriptPath}`);
+  }
+  if (!fs.existsSync(filePath)) {
+    throw new Error(`expandSingleItemInvoices: file not found: ${filePath}`);
+  }
+
+  const stdout = runPythonForStdout(
+    scriptPath,
+    [
+      "expand_single_item_invoices",
+      filePath,
+      SHEET_NAME,
+      String(HEADER_ROW),
+      String(DATA_ROW),
+      String(invoiceCount),
+    ],
+    timeoutMs
+  );
+  let parsed: {
+    ok?: boolean;
+    filePath?: string;
+    invoiceCount?: number;
+    firstInvoiceNumber?: string;
+    lastInvoiceNumber?: string;
+    batchPrefix?: string;
+  };
+  try {
+    parsed = JSON.parse(stdout.trim()) as typeof parsed;
+  } catch {
+    throw new Error(`Invalid expand_single_item_invoices output: ${stdout}`);
+  }
+  if (!parsed.ok || !parsed.batchPrefix || !parsed.firstInvoiceNumber || !parsed.lastInvoiceNumber) {
+    throw new Error(`expand_single_item_invoices failed: ${stdout}`);
+  }
+  return {
+    filePath: parsed.filePath || filePath,
+    invoiceCount: parsed.invoiceCount ?? invoiceCount,
+    firstInvoiceNumber: parsed.firstInvoiceNumber,
+    lastInvoiceNumber: parsed.lastInvoiceNumber,
+    batchPrefix: parsed.batchPrefix,
+  };
+}
+
+/** Prebuilt 10,000 single-item invoices. Volume runs copy this block instead of cloning row 6. */
+export const STORED_SINGLE_ITEM_10K_WORKBOOK = path.join(
+  process.cwd(),
+  "testData",
+  "performance",
+  "single-item-10k.xlsx"
+);
+
+/**
+ * Copy-paste rows from the stored single-item block into `outPath`.
+ * Smaller counts take the first rows. Larger counts repeat the block.
+ */
+export function tileStoredSingleItemBlock(input: {
+  storedPath: string;
+  outPath: string;
+  invoiceCount: number;
+  batchPrefix: string;
+  issueDateYmd: string;
+  issueTime: string;
+  timeoutMs?: number;
+  /** Keep the block's issue date and time. Used only while building the stored file. */
+  keepDates?: boolean;
+}): {
+  filePath: string;
+  invoiceCount: number;
+  firstInvoiceNumber: string;
+  lastInvoiceNumber: string;
+  batchPrefix: string;
+  blockRows: number;
+} {
+  if (!Number.isInteger(input.invoiceCount) || input.invoiceCount < 1) {
+    throw new Error(
+      `tileStoredSingleItemBlock: invoiceCount must be an integer >= 1, got ${input.invoiceCount}`
+    );
+  }
+  const scriptPath = path.join(process.cwd(), "utils", "excel", "invoice_excel_writer.py");
+  if (!fs.existsSync(scriptPath)) {
+    throw new Error(`Python writer script not found at: ${scriptPath}`);
+  }
+  if (!fs.existsSync(input.storedPath)) {
+    throw new Error(`Stored single-item block not found: ${input.storedPath}`);
+  }
+  fs.mkdirSync(path.dirname(input.outPath), { recursive: true });
+
+  const stdout = runPythonForStdout(
+    scriptPath,
+    [
+      "tile_stored_single_item_block",
+      input.storedPath,
+      input.outPath,
+      String(input.invoiceCount),
+      input.batchPrefix,
+      input.issueDateYmd,
+      input.issueTime,
+      input.keepDates ? "1" : "0",
+    ],
+    input.timeoutMs ?? 300_000
+  );
+  let parsed: {
+    ok?: boolean;
+    filePath?: string;
+    invoiceCount?: number;
+    firstInvoiceNumber?: string;
+    lastInvoiceNumber?: string;
+    batchPrefix?: string;
+    blockRows?: number;
+  };
+  try {
+    parsed = JSON.parse(stdout.trim()) as typeof parsed;
+  } catch {
+    throw new Error(`Invalid tile_stored_single_item_block output: ${stdout}`);
+  }
+  if (!parsed.ok || !parsed.batchPrefix || !parsed.firstInvoiceNumber || !parsed.lastInvoiceNumber) {
+    throw new Error(`tile_stored_single_item_block failed: ${stdout}`);
+  }
+  const filePath = parsed.filePath || input.outPath;
+  generatedFiles.push(filePath);
+  return {
+    filePath,
+    invoiceCount: parsed.invoiceCount ?? input.invoiceCount,
+    firstInvoiceNumber: parsed.firstInvoiceNumber,
+    lastInvoiceNumber: parsed.lastInvoiceNumber,
+    batchPrefix: parsed.batchPrefix,
+    blockRows: parsed.blockRows ?? 0,
+  };
+}
+
 export async function updateExcelField(
   fieldName: string,
   length: number

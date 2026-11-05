@@ -5,11 +5,16 @@
  */
 import { Page } from "@playwright/test";
 import fs from "fs";
+import path from "path";
 import { openUploadPage } from "./uploadHelper";
 import {
+  buildUniqueSubmitInvoiceNumber,
   generateBulkSingleItemSubmitInvoices,
   generateInvoiceFromSubmitData,
   generateInvoiceFromSubmitRows,
+  getGeneratedInvoiceExcelDir,
+  STORED_SINGLE_ITEM_10K_WORKBOOK,
+  tileStoredSingleItemBlock,
 } from "../../utils/excel/invoiceExcel";
 import { DashboardPage } from "../../pageObjects/OMN_DashboardPage";
 import { flowLog } from "../diagnosticLog";
@@ -332,4 +337,94 @@ export async function runBulkSubmitInvoiceCase(
     });
     flowLog("SubmitInvoice", `Bulk delivery confirmed for ${invoiceNumber} (${bulkAction}).`);
   }
+}
+
+/** Copy-paste time for the stored 10k block. 50,000 rows stays under about 35 minutes. */
+function singleItemVolumeTileTimeoutMs(invoiceCount: number): number {
+  return Math.max(10 * 60 * 1000, invoiceCount * 40);
+}
+
+function recentVolumeIssueDateYmd(): string {
+  const today = new Date();
+  today.setDate(today.getDate() - (Math.floor(Math.random() * 10) + 1));
+  const month = String(today.getMonth() + 1).padStart(2, "0");
+  const day = String(today.getDate()).padStart(2, "0");
+  return `${today.getFullYear()}-${month}-${day}`;
+}
+
+function localIssueTime(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+}
+
+/**
+ * Copy-paste the stored 10,000-invoice block to `invoiceCount` distinct invoice numbers,
+ * then upload. Stops when the upload row is completed. Does not submit or wait for delivery.
+ */
+export async function runUploadInvoiceVolumeCase(
+  page: Page,
+  _data: Record<string, string>,
+  invoiceCount: number,
+  _options?: { inputOverrides?: Record<string, string> }
+): Promise<{ filePath: string; batchPrefix: string; invoiceCount: number }> {
+  if (!Number.isInteger(invoiceCount) || invoiceCount < 1) {
+    throw new Error(
+      `runUploadInvoiceVolumeCase: invoiceCount must be an integer >= 1, got ${invoiceCount}`
+    );
+  }
+  if (!fs.existsSync(STORED_SINGLE_ITEM_10K_WORKBOOK)) {
+    throw new Error(
+      `Stored 10,000-invoice block is missing (${STORED_SINGLE_ITEM_10K_WORKBOOK}). Volume upload copies that file instead of building each row.`
+    );
+  }
+
+  const batchPrefix = buildUniqueSubmitInvoiceNumber();
+  const outDir = getGeneratedInvoiceExcelDir();
+  const filePath = path.join(outDir, `${batchPrefix}-volume-${invoiceCount}.xlsx`);
+  const expanded = tileStoredSingleItemBlock({
+    storedPath: STORED_SINGLE_ITEM_10K_WORKBOOK,
+    outPath: filePath,
+    invoiceCount,
+    batchPrefix,
+    issueDateYmd: recentVolumeIssueDateYmd(),
+    issueTime: localIssueTime(),
+    timeoutMs: singleItemVolumeTileTimeoutMs(invoiceCount),
+  });
+  flowLog(
+    "SubmitInvoice",
+    `Copied stored 10k block to ${expanded.invoiceCount} invoices (${expanded.firstInvoiceNumber} … ${expanded.lastInvoiceNumber}) → upload.`
+  );
+
+  if (!fs.existsSync(filePath)) {
+    throw new Error(
+      `Volume Excel was not created (expected ${filePath}). Check Python (py/python), template path, and invoice_excel_writer.py.`
+    );
+  }
+
+  const uploadPage = await openUploadPage(page);
+  await uploadPage.uploadFile(filePath);
+  const uploadStatus = await uploadPage.waitForAnyStatus();
+
+  if (uploadStatus === "error") {
+    const errorHint = await page
+      .locator(".content span.error, .content span.failed")
+      .first()
+      .innerText()
+      .catch(() => "");
+    const suffix = errorHint.trim() ? ` Parser/UI: ${errorHint.trim()}` : "";
+    throw new Error(
+      `Upload failed for ${expanded.invoiceCount} invoices (prefix ${expanded.batchPrefix}).${suffix} Uploaded file attached in report.`
+    );
+  }
+
+  flowLog(
+    "SubmitInvoice",
+    `Upload completed for ${expanded.invoiceCount} invoices (prefix ${expanded.batchPrefix}).`
+  );
+  return {
+    filePath,
+    batchPrefix: expanded.batchPrefix,
+    invoiceCount: expanded.invoiceCount,
+  };
 }
