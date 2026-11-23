@@ -11,6 +11,7 @@
     "test:simplified": "playwright test tests/**/*SimplifiedTemplate*.spec.ts --project=chromium",
     "test:all": "playwright test tests --project=chromium",
     "test:sanity": "playwright test tests/OMN_SubmitInvoice_Sanity_Test.spec.ts --project=chromium --workers=5",
+    "test:subscription": "playwright test tests/subscription --project=chromium-subscription",
     "report": "playwright show-report",
     "report:open": "npx playwright show-report playwright-report",
     "allure:generate": "npx allure generate allure-results --clean --single-file -o allure-report",
@@ -36,6 +37,7 @@
     "npm": ">=10.0.0"
   },
   "devDependencies": {
+    "@faker-js/faker": "^10.6.0",
     "@playwright/test": "1.60.0",
     "@types/node": "^20.19.33",
     "allure-commandline": "^2.43.0",
