@@ -158,7 +158,8 @@ jobs:
     needs: resolve
     name: ${{ needs.resolve.outputs.shard_total == '1' && format('test ({0})', needs.resolve.outputs.mode) || format('test ({0} {1}/{2})', needs.resolve.outputs.mode, matrix.shard, needs.resolve.outputs.shard_total) }}
     timeout-minutes: ${{ fromJSON(needs.resolve.outputs.job_timeout_minutes) }}
-    runs-on: ubuntu-latest
+    # Playwright 1.60.0 has no Chromium build for ubuntu-latest (Ubuntu 26.04).
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       max-parallel: 1
