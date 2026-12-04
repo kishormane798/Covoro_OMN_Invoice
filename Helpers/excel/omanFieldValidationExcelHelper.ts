@@ -545,13 +545,24 @@ export async function generateOmanDropdownMasterExcel(
   }
 
   if (perRowTxnType || perRowInvoiceType || perRowTaxCategory) {
+    const invoiceTypeForTxnBase = String(
+      baseRow[FV.INVOICE_TYPE_CODE_FIELD] ?? ""
+    );
+    const txnCells = perRowTxnType
+      ? originalLabels.map((original) =>
+          applyDropdownWriteCasing(
+            FV.ensureBtom001BaseTxnCell(original, invoiceTypeForTxnBase),
+            writeCasing
+          )
+        )
+      : labels;
     const rows = originalLabels.map((original, i) => {
       const row = perRowInvoiceType
         ? applyInvoiceTypeCodeDropdownColumns({ ...baseRow }, original)
         : perRowTxnType
           ? applyInvoiceTransactionTypeDropdownColumns({ ...baseRow }, original)
           : applyTaxCategoryDropdownColumns({ ...baseRow }, original);
-      row[fieldForWrite] = labels[i];
+      row[fieldForWrite] = perRowTxnType ? txnCells[i] : labels[i];
       return row;
     });
     const fileNamePrefix = perRowInvoiceType
@@ -566,7 +577,11 @@ export async function generateOmanDropdownMasterExcel(
       [];
     for (let i = 0; i < labels.length; i++) {
       const dataRow = INVOICE_TEMPLATE_DATA_ROW + i;
-      patches.push({ header: fieldForWrite, value: labels[i], dataRow });
+      patches.push({
+        header: fieldForWrite,
+        value: perRowTxnType ? txnCells[i] : labels[i],
+        dataRow,
+      });
       if (!perRowTaxCategory) continue;
       const companions = applyTaxCategoryDropdownColumns(
         { ...baseRow },

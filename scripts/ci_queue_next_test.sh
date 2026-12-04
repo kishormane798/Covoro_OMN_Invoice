@@ -19,15 +19,18 @@ expect() {
   fi
 }
 
-expect sanity true simplified_field true
+expect covoro_field true covoro_formula true
+expect covoro_formula true covoro_conditional true
+expect covoro_conditional true covoro_multi_txn true
+expect covoro_multi_txn true covoro_submit_multi_txn true
+expect covoro_submit_multi_txn true "" false
+expect sanity true "" false
 expect sanity false "" false
-expect simplified_field true simplified_formula true
-expect simplified_formula true simplified_conditional true
-expect simplified_conditional true covoro_ui_create true
-expect covoro_formula true covoro_conditional false
-expect covoro_conditional true "" false
-expect covoro_ui_create true covoro_ui_conditional_create true
-expect covoro_ui_conditional_create true covoro_ui_attachment true
+expect simplified_field true simplified_formula false
+expect simplified_formula true simplified_conditional false
+expect simplified_conditional true "" false
+expect covoro_ui_create true covoro_ui_conditional_create false
+expect covoro_ui_conditional_create true "" false
 expect covoro_ui_attachment true "" false
 expect covoro_ui_attachment false "" false
 expect covoro_ui_copy true covoro_ui_conditional_copy false

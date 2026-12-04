@@ -586,6 +586,45 @@ export function btom001EnsureBaseTxnLabels(labels: readonly string[]): string[] 
   return result;
 }
 
+/**
+ * Excel BTOM-001 cell. Full Tax and Simplified may stand alone.
+ * A companion with no base is paired with Full Tax (or Simplified when Full Tax
+ * is not allowed). A cell that already has a base is left unchanged, including
+ * a forbidden pair. Self-billed document types stay on IBR-177 labels when
+ * adding Full Tax would make that cell illegal.
+ */
+export function ensureBtom001BaseTxnCell(
+  cell: string,
+  invoiceTypeCode?: string
+): string {
+  const raw = String(cell ?? "").trim();
+  if (!raw) return raw;
+  const asBits = raw.replace(/X/gi, "0");
+  if (isOmanTxnPeppolBitString(asBits)) return raw;
+  const labels = splitOmanTxnMasterLabels(raw);
+  if (labels.length === 0) return raw;
+  const hasBase = labels.some(
+    (label) =>
+      label === TXN_FULL_TAX_INVOICE || label === TXN_SIMPLIFIED_TAX_INVOICE
+  );
+  if (hasBase) return raw;
+  let ensured: string[];
+  try {
+    ensured = btom001EnsureBaseTxnLabels(labels);
+  } catch {
+    return raw;
+  }
+  const joined = combineOmanTxnTypeDescriptions(...ensured);
+  if (
+    invoiceTypeCode &&
+    isIbr177CompatibleInvoiceTxnPair(invoiceTypeCode, raw) &&
+    !isIbr177CompatibleInvoiceTxnPair(invoiceTypeCode, joined)
+  ) {
+    return raw;
+  }
+  return joined;
+}
+
 /** True when BTOM-001 is a Peppol 20-bit string rather than a Master label. */
 export function isOmanTxnPeppolBitString(value: string): boolean {
   return /^[01]{20}$/.test(String(value ?? "").trim());

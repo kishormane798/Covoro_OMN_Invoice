@@ -1,6 +1,10 @@
 import { test } from "../../Src/baseTest";
 import * as FV from "../../testData/FieldValidations";
-import { multiItemInvoiceCases } from "../../testData/FieldValidations/SubmitInvoiceMultiItem";
+import { splitOmanTxnMasterLabels } from "../../testData/FieldValidations/ConditionalValidation";
+import {
+  multiItemInvoiceCases,
+  multiTxnMultiItemSubmitCases,
+} from "../../testData/FieldValidations/SubmitInvoiceMultiItem";
 import {
   omnUiSubmitTransactionTypeSelections,
   runOmnUiSubmitInvoiceMultiItemCase,
@@ -33,5 +37,27 @@ test.describe("Create Invoice via UI with multi-item", () => {
         }
       );
     }
+  }
+});
+
+test.describe("Create Invoice via UI — valid transaction type combinations, multi-item", () => {
+  test.describe.configure({ mode: "parallel", retries: 0 });
+
+  for (const tc of multiTxnMultiItemSubmitCases) {
+    const transactionTypes = splitOmanTxnMasterLabels(
+      tc.rows[0]?.["Invoice Transaction Type Code"] ?? ""
+    );
+    test(
+      tc.name.replace(
+        "When the invoice has ",
+        "When the invoice is created on the form with "
+      ),
+      async ({ page }) => {
+        test.setTimeout(OMN_UI_SUBMIT_INVOICE_MULTI_TEST_TIMEOUT_MS);
+        await runOmnUiSubmitInvoiceMultiItemCase(page, tc.rows, {
+          transactionTypes,
+        });
+      }
+    );
   }
 });

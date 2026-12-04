@@ -2003,6 +2003,33 @@ async function runOmnUiTxnExclusionCase(
   await invoice.expectSectionSavedReadOnly("invoice");
 }
 
+export async function runOmnUiMultiTxnSelectionCase(
+  page: Page,
+  entry: OmnUiEntry,
+  scenario: {
+    title: string;
+    shouldError: boolean;
+    uiTransactionTypeCode: string;
+    invoiceTypeCode: string;
+  }
+): Promise<void> {
+  await runOmnUiTxnExclusionCase(
+    page,
+    entry,
+    {
+      group: "Multiple Invoice Transaction Type selection",
+      title: scenario.title,
+      mode: "run",
+      kind: "txnExclusion",
+      field: "Invoice Transaction Type Code",
+      expectsError: scenario.shouldError,
+      invoiceTypeCode: scenario.invoiceTypeCode,
+      invoiceTransactionTypeCode: scenario.uiTransactionTypeCode,
+    },
+    false
+  );
+}
+
 export async function runOmnUiFieldCatalogRow(
   page: Page,
   entry: OmnUiEntry,

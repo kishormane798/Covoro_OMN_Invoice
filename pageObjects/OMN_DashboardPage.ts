@@ -1321,6 +1321,47 @@ export class DashboardPage {
     return status;
   }
 
+  /**
+   * Poll until the dashboard row status is one of `acceptedStatuses`.
+   * Unlike delivery wait, **error** is not a failure when it is an accepted status.
+   */
+  async waitForInvoiceDashboardStatus(
+    invoiceNumber: string,
+    acceptedStatuses: readonly string[],
+    options?: { timeoutMs?: number; failStatuses?: readonly string[] }
+  ): Promise<string> {
+    const pollIntervalMs = 5_000;
+    const timeoutMs = options?.timeoutMs ?? 8 * 60 * 1000;
+    const accepted = new Set(acceptedStatuses.map((status) => this.normalizeStatusText(status)));
+    const fail = new Set((options?.failStatuses ?? []).map((status) => this.normalizeStatusText(status)));
+    const deadline = Date.now() + timeoutMs;
+
+    const readStatus = async (): Promise<string> => {
+      await this.searchInvoiceInTable(invoiceNumber);
+      const row = this.invoiceRow(invoiceNumber);
+      await expect(row).toBeVisible({ timeout: 30_000 });
+      return this.readRowStatusNormalized(row);
+    };
+
+    let status = await readStatus();
+    while (!accepted.has(status)) {
+      if (fail.has(status)) {
+        throw new Error(
+          `Invoice ${invoiceNumber}: expected ${acceptedStatuses.join(" / ")} but dashboard status is "${status}".`
+        );
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `Invoice ${invoiceNumber} did not reach ${acceptedStatuses.join(" / ")} within ${timeoutMs}ms. Last dashboard status: "${status}".`
+        );
+      }
+      await this.page.waitForTimeout(pollIntervalMs);
+      await this.refreshDashboard();
+      status = await readStatus();
+    }
+    return status;
+  }
+
   async openErrorEdit(fieldName: string) {
     const section = fieldSectionMap[fieldName];
     if (section === "item") {
@@ -1633,6 +1674,110 @@ export class DashboardPage {
 
     await cancel.click();
     await this.page.waitForTimeout(500);
+    await waitForEInvoiceListValidatingGone(this.page, 30_000).catch(() => {});
+  }
+
+  /**
+   * Remove every active filter chip (status, From Date, To Date, and sub-filters).
+   * Each cancel icon is clicked until none remain.
+   */
+  async dismissAllFilterChips(): Promise<void> {
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const cancel = this.page.locator(".filters-chip-section .cancel-icon").first();
+      if (!(await cancel.isVisible().catch(() => false))) return;
+      try {
+        await cancel.click({ timeout: 8_000 });
+      } catch {
+        await cancel.click({ timeout: 8_000, force: true });
+      }
+      await this.page.waitForTimeout(500);
+      await waitForEInvoiceListValidatingGone(this.page, 30_000).catch(() => {});
+    }
+  }
+
+  /**
+   * Invoice data rows currently shown. The empty state ("No matching records found") is 0.
+   */
+  async invoiceDataRowCount(): Promise<number> {
+    await waitForEInvoiceListValidatingGone(this.page, 30_000).catch(() => {});
+    const empty = this.page.locator(".dashboard-table-container .empty-table-cell").filter({
+      hasText: /No matching records found/i,
+    });
+    const rows = this.invoiceDataRows();
+    await expect
+      .poll(
+        async () => {
+          if (await empty.first().isVisible().catch(() => false)) return "empty";
+          if ((await rows.count()) > 0) return "rows";
+          return "";
+        },
+        { timeout: 30_000 }
+      )
+      .not.toBe("");
+
+    if (await empty.first().isVisible().catch(() => false)) return 0;
+    return rows.count();
+  }
+
+  /**
+   * Remove a top-level filter chip (e.g. "From Date", "To Date") when its cancel icon is shown.
+   * Does not touch nested status chips such as Ready to Submit.
+   */
+  async dismissFilterChipByTitleIfPresent(titlePrefix: string): Promise<void> {
+    const chips = this.page.locator(".filters-chip-section > .filter-item");
+    const count = await chips.count();
+    const titlePattern = new RegExp(`^${escapeRegExp(titlePrefix)}\\s*:`, "i");
+
+    for (let i = 0; i < count; i++) {
+      const chip = chips.nth(i);
+      const title = ((await chip.locator(".title").first().innerText().catch(() => "")) || "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!titlePattern.test(title)) continue;
+
+      const cancel = chip.locator(".cancel-icon").first();
+      if (!(await cancel.isVisible().catch(() => false))) return;
+
+      await cancel.click();
+      await this.page.waitForTimeout(500);
+      await waitForEInvoiceListValidatingGone(this.page, 30_000).catch(() => {});
+      return;
+    }
+  }
+
+  /** Clear a filled invoice-table search box so select-all is not limited to one invoice. */
+  async clearInvoiceTableSearchIfPresent(): Promise<void> {
+    const candidates = [
+      '[data-testid="search-input"] input',
+      'input[placeholder*="Search"]',
+      'input[placeholder*="search"]',
+      'input[type="search"]',
+    ];
+    for (const selector of candidates) {
+      const input = this.page.locator(selector).first();
+      if ((await input.count()) === 0) continue;
+      const value = await input.inputValue().catch(() => "");
+      if (!value.trim()) continue;
+      await input.fill("");
+      await waitForEInvoiceListValidatingGone(this.page, 30_000).catch(() => {});
+      return;
+    }
+  }
+
+  /** Invoice list **Refresh** button (`#refresh-btn`). Reloads the table without leaving the page. */
+  async clickInvoiceListRefresh(): Promise<void> {
+    const byId = this.page.locator("#refresh-btn");
+    const refresh =
+      (await byId.count()) > 0
+        ? byId.first()
+        : this.page.getByRole("button", { name: /^refresh$/i }).first();
+    await expect(refresh).toBeVisible({ timeout: 30_000 });
+    await refresh.scrollIntoViewIfNeeded().catch(() => {});
+    try {
+      await refresh.click({ timeout: 8_000 });
+    } catch {
+      await refresh.click({ timeout: 8_000, force: true });
+    }
     await waitForEInvoiceListValidatingGone(this.page, 30_000).catch(() => {});
   }
 

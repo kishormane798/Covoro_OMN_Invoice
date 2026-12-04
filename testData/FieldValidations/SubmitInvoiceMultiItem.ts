@@ -24,7 +24,9 @@ import {
   applyOmanDeliveryOverlay,
   applyPartyIdentifiersByTxnType,
   applySpecialZonePositiveCompanions,
+  buildMultiTxnSelectionScenarioRow,
 } from "../../Helpers/excel/conditionalValidationHelper";
+import { MULTI_TXN_SELECTION_SCENARIOS } from "./multiTxnSelection";
 import {
   applySelfBilledPartyIdentitySwap,
   getCounterpartyElectronicAddress,
@@ -383,6 +385,77 @@ export function buildOmanMultiItemSubmitCases(): MultiItemSubmitInvoiceCase[] {
 
 export const multiItemInvoiceCases: MultiItemSubmitInvoiceCase[] =
   buildOmanMultiItemSubmitCases();
+
+const NOT_SUBJECT_LINE_DEFS: readonly LineDef[] = [
+  {
+    lineId: "LINE-O-001",
+    itemType: FV.ITEM_TYPE_GOODS,
+    taxCategory: FV.NOT_SUBJECT_TO_VAT_TAX_CATEGORY_CODE,
+    taxRate: "",
+    exemption: "",
+    serviceTypeCode: FV.SERVICE_TYPE_CODE_SAMPLE,
+    hsCode: FV.OMAN_HS_CODE_12,
+  },
+  {
+    lineId: "LINE-O-002",
+    itemType: FV.ITEM_TYPE_SERVICES,
+    taxCategory: FV.NOT_SUBJECT_TO_VAT_TAX_CATEGORY_CODE,
+    taxRate: "",
+    exemption: "",
+    serviceTypeCode: FV.SERVICE_TYPE_CODE_SAMPLE,
+    hsCode: "",
+  },
+];
+
+function txnLabels(cell: string): string[] {
+  return cell
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function overlayCombinationLine(
+  common: Record<string, string>,
+  def: LineDef,
+  labels: readonly string[]
+): Record<string, string> {
+  const line = overlayLine(common, def, "");
+  if (
+    labels.includes(FV.TXN_PROFIT_MARGIN_INVOICE) ||
+    labels.includes(FV.TXN_PROFIT_MARGIN_SELF_INVOICE)
+  ) {
+    line[FV.PROFIT_MARGIN_ITEM_TYPE_CODE_FIELD] =
+      FV.PROFIT_MARGIN_ITEM_TYPE_SAMPLE;
+  }
+  return line;
+}
+
+/**
+ * One multi-item submit per valid BTOM-001 combination.
+ * Profit Margin Self-Invoice (IBR-086-OM) uses Not subject to VAT on every line.
+ * Every other combination uses the four Oman tax categories.
+ */
+export function buildMultiTxnMultiItemSubmitCases(): MultiItemSubmitInvoiceCase[] {
+  return MULTI_TXN_SELECTION_SCENARIOS.filter((scenario) => !scenario.shouldError).map(
+    (scenario) => {
+      const labels = txnLabels(scenario.invoiceTransactionTypeCode);
+      const profitMarginSelf = labels.includes(FV.TXN_PROFIT_MARGIN_SELF_INVOICE);
+      const lineDefs = profitMarginSelf ? NOT_SUBJECT_LINE_DEFS : LINE_DEFS;
+      const common = asStringRow(buildMultiTxnSelectionScenarioRow(scenario));
+      const taxPhrase = profitMarginSelf
+        ? "Not subject to VAT on every line"
+        : "Standard rate, Zero rated, Exempt, and Not subject lines";
+      const given = scenario.title.split(" — ")[0] ?? scenario.invoiceTransactionTypeCode;
+      return {
+        name: `${given} — When the invoice has ${taxPhrase} — Then the invoice should be delivered. (${scenario.ruleId})`,
+        rows: lineDefs.map((def) => overlayCombinationLine(common, def, labels)),
+      };
+    }
+  );
+}
+
+export const multiTxnMultiItemSubmitCases: MultiItemSubmitInvoiceCase[] =
+  buildMultiTxnMultiItemSubmitCases();
 
 export const MULTI_ITEM_SUBMIT_CASE_COUNT = multiItemInvoiceCases.length;
 

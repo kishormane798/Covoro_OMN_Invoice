@@ -328,7 +328,7 @@ export function applySpecialZonePositiveCompanions(
   row: Record<string, string | null>
 ): Record<string, string | null> {
   const txn = String(row[FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD] ?? "").trim();
-  if (txn !== FV.TXN_SPECIAL_ZONE_SUPPLIES) {
+  if (!FV.splitOmanTxnMasterLabels(txn).includes(FV.TXN_SPECIAL_ZONE_SUPPLIES)) {
     return row;
   }
   return applyPartyIdentifiersByTxnType(applySpecialZoneCountrySubdivisions(row));
@@ -358,7 +358,12 @@ const IBR_007_SELLER_IDENTIFIER_TXN_TYPES = new Set<string>([
 export function applyPartyIdentifiersByTxnType(
   row: Record<string, string | null>
 ): Record<string, string | null> {
-  const txn = String(row[FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD] ?? "").trim();
+  const txnLabels = new Set(
+    FV.splitOmanTxnMasterLabels(
+      String(row[FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD] ?? "")
+    )
+  );
+  const hasTxn = (label: string) => txnLabels.has(label);
   const next: Record<string, string | null> = { ...row };
   const defaultScheme = masterLabelIncluding(
     schemeIdentifierValidTestData,
@@ -376,26 +381,30 @@ export function applyPartyIdentifiersByTxnType(
     FV.SPECIAL_ZONE_LICENSE_SCHEME
   );
 
-  if (IBR_007_SELLER_IDENTIFIER_TXN_TYPES.has(txn)) {
+  if ([...IBR_007_SELLER_IDENTIFIER_TXN_TYPES].some(hasTxn)) {
     // Scheme + identifier. Special Zone free-zone (Sohar) also needs
     // textual Special Zone License Number (IBR-151-OM). Textual-only is
     // still Not Allowed (IBR-007-OM).
     next[FV.SELLER_IDENTIFIER_SCHEME_FIELD] = defaultScheme;
-    next[FV.SELLER_IDENTIFIER_TEXTUAL_CODE_FIELD] =
-      txn === FV.TXN_SPECIAL_ZONE_SUPPLIES ? specialZoneLicenseCode : "";
-    next[FV.SELLER_IDENTIFIER_FIELD] =
-      txn === FV.TXN_SPECIAL_ZONE_SUPPLIES ? "SZ-SELLER-001" : "OM-SELLER-001";
+    next[FV.SELLER_IDENTIFIER_TEXTUAL_CODE_FIELD] = hasTxn(
+      FV.TXN_SPECIAL_ZONE_SUPPLIES
+    )
+      ? specialZoneLicenseCode
+      : "";
+    next[FV.SELLER_IDENTIFIER_FIELD] = hasTxn(FV.TXN_SPECIAL_ZONE_SUPPLIES)
+      ? "SZ-SELLER-001"
+      : "OM-SELLER-001";
   } else {
     next[FV.SELLER_IDENTIFIER_SCHEME_FIELD] = "";
     next[FV.SELLER_IDENTIFIER_TEXTUAL_CODE_FIELD] = "";
     next[FV.SELLER_IDENTIFIER_FIELD] = "";
   }
 
-  if (txn === FV.TXN_SPECIAL_ZONE_SUPPLIES) {
+  if (hasTxn(FV.TXN_SPECIAL_ZONE_SUPPLIES)) {
     next["Scheme identifier"] = "";
     next["Buyer Identifier (textual code)"] = specialZoneLicenseCode;
     next["Buyer identifier"] = "SZ-BUYER-001";
-  } else if (txn === FV.TXN_IMPORT_OF_GOODS) {
+  } else if (hasTxn(FV.TXN_IMPORT_OF_GOODS)) {
     // IBR-153-OM: Buyer identifier code must be 'Importer Customs ID'.
     next["Scheme identifier"] = "";
     next["Buyer Identifier (textual code)"] = importerCustomsIdCode;
@@ -3062,4 +3071,29 @@ export function buildAmountQuantitySignScenarioRow(
     );
   }
   return row;
+}
+
+/**
+ * IBR-138-OM … IBR-149-OM: one BTOM-001 cell with every selected Master label.
+ * Companions keep sibling rules from masking the combination result.
+ */
+export function buildMultiTxnSelectionScenarioRow(scenario: {
+  invoiceTransactionTypeCode: string;
+  invoiceTypeCode: string;
+}): Record<string, string | null> {
+  const seed = getSeedInvoiceRow();
+  const actualTxn = toInvoiceTxnExcelDescription(scenario.invoiceTransactionTypeCode);
+  const labels = collectTxnMasterLabels(actualTxn, "");
+  let row: Record<string, string | null> = {
+    ...seed,
+    [FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD]: actualTxn,
+  };
+  row = applyTxnExclusionCompanions(row, labels);
+  const identifierTxn = pickIdentifierTxnLabel(labels, labels[0] || actualTxn);
+  row = applyPartyIdentifiersByTxnType({
+    ...row,
+    [FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD]: identifierTxn,
+  });
+  row[FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD] = actualTxn;
+  return applyTxnExclusionInvoiceType(row, scenario.invoiceTypeCode);
 }

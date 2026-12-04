@@ -1,5 +1,5 @@
-# Cron 05:00 IST Mon–Fri: Sanity → Simplified field → Simplified formula → Simplified conditional → Create → Conditional Create → UI attachment.
-# Only that sequence runs on the schedule. Other suites stay manual.
+# Cron 05:00 IST Mon–Fri: Covoro field → Covoro formula → Covoro conditional → Covoro multi-transaction selection → Covoro submit multi-item multi-transaction.
+# Only that Covoro sequence runs on the schedule. Simplified, UI, Sanity, and other submit specs stay manual.
 # Submit is manual and one job: submit, ui submit, ui submit multi. Not split into submit 1, submit 2, …
 # Manual Run: Create → Conditional Create; Edit → Conditional Edit; Covoro field → formula → conditional
 # (same for Simplified Excel). Copy without scheduled_wave stops after Conditional Copy.
@@ -28,6 +28,8 @@ on:
           - covoro_field
           - covoro_formula
           - covoro_conditional
+          - covoro_multi_txn
+          - covoro_submit_multi_txn
           - submit
           - ui submit
           - ui submit multi
@@ -37,13 +39,13 @@ on:
           - covoro_ui_conditional_create
           - covoro_ui_conditional_edit
       scheduled_wave:
-        description: "On Sanity: morning queue continues through Simplified field, Simplified formula, Simplified conditional, Create, Conditional Create, and UI attachment. Leave off for Sanity only. Other suites stay manual. Submit runs as one job."
+        description: "On Covoro field: morning queue continues through Covoro formula, Covoro conditional, Covoro multi-transaction selection, and Covoro submit multi-item multi-transaction. Leave off to stop after the Covoro field family (field, formula, conditional). Other suites stay manual."
         type: boolean
         required: false
         default: false
 
 run-name: >-
-  ${{ github.event_name == 'schedule' && 'Scheduled Sanity, Simplified field, Simplified formula, Simplified conditional, Create, Conditional Create, UI attachment'
+  ${{ github.event_name == 'schedule' && 'Scheduled Covoro field, formula, conditional, multi-transaction selection, submit multi-item multi-transaction'
       || github.event.inputs.suite == 'sanity' && 'Sanity'
       || github.event.inputs.suite == 'simplified_field' && 'Simplified field validation'
       || github.event.inputs.suite == 'simplified_formula' && 'Simplified formula validation'
@@ -51,6 +53,8 @@ run-name: >-
       || github.event.inputs.suite == 'covoro_field' && 'Covoro field validation'
       || github.event.inputs.suite == 'covoro_formula' && 'Covoro formula validation'
       || github.event.inputs.suite == 'covoro_conditional' && 'Covoro conditional validation'
+      || github.event.inputs.suite == 'covoro_multi_txn' && 'Covoro multi-transaction selection'
+      || github.event.inputs.suite == 'covoro_submit_multi_txn' && 'Covoro submit multi-item multi-transaction'
       || github.event.inputs.suite == 'submit' && 'Covoro submit'
       || github.event.inputs.suite == 'ui submit multi' && 'UI submit multi'
       || github.event.inputs.suite == 'ui submit' && 'UI submit'
@@ -138,7 +142,7 @@ jobs:
         run: |
           MODE="${{ github.event.inputs.suite }}"
           if [ "${{ github.event_name }}" = "schedule" ] || [ -z "$MODE" ]; then
-            MODE="sanity"
+            MODE="covoro_field"
           fi
           echo "mode=$MODE" >> "$GITHUB_OUTPUT"
           echo "Running MODE=$MODE"
@@ -289,6 +293,8 @@ jobs:
             covoro_field) LABEL="Covoro field validation" ;;
             covoro_formula) LABEL="Covoro formula validation" ;;
             covoro_conditional) LABEL="Covoro conditional validation" ;;
+            covoro_multi_txn) LABEL="Covoro multi-transaction selection" ;;
+            covoro_submit_multi_txn) LABEL="Covoro submit multi-item multi-transaction" ;;
             submit|covoro_submit_single|submit\ [1-9]*)
               LABEL="Covoro submit"
               ;;

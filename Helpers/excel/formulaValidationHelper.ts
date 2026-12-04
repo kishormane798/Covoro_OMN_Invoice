@@ -493,11 +493,12 @@ function applyDocumentLevelCompanionsToSubmitRow(
 function applyProfitMarginRequiredFields(
   row: Record<string, string>
 ): Record<string, string> {
-  const txn = (row[FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD] || "").trim();
-  if (
-    txn !== FV.TXN_PROFIT_MARGIN_INVOICE &&
-    txn !== FV.TXN_PROFIT_MARGIN_SELF_INVOICE
-  ) {
+  const txnLabels = FV.splitOmanTxnMasterLabels(
+    row[FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD] || ""
+  );
+  const profitMargin = txnLabels.includes(FV.TXN_PROFIT_MARGIN_INVOICE);
+  const profitMarginSelf = txnLabels.includes(FV.TXN_PROFIT_MARGIN_SELF_INVOICE);
+  if (!profitMargin && !profitMarginSelf) {
     return row;
   }
 
@@ -508,7 +509,7 @@ function applyProfitMarginRequiredFields(
   next[FV.TAX_EXEMPTION_REASON_TEXT_FIELD] = "";
   next["Profit margin item type code"] =
     next["Profit margin item type code"] || "Tangible Movable Property";
-  if (txn === FV.TXN_PROFIT_MARGIN_INVOICE) {
+  if (profitMargin) {
     next[FV.PRECEDING_INVOICE_REFERENCE_FIELD] =
       next[FV.PRECEDING_INVOICE_REFERENCE_FIELD] || "PREV-OMN-001";
     next[FV.PRECEDING_INVOICE_UUID_FIELD] =

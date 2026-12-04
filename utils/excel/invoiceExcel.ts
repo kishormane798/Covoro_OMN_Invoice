@@ -17,6 +17,7 @@ import fs from "fs";
 import path from "path";
 import {
   DOCUMENT_LEVEL_FIELDS_CLEARED_FOR_VAT_REVERSE_CHARGE,
+  ensureBtom001BaseTxnCell,
   INVOICE_TYPE_CODE_INVOICE_OUT_OF_SCOPE_OF_TAX,
   PAYMENT_MEANS_TYPE_CODE_INVOICE_OUT_OF_SCOPE_OF_TAX,
 } from "../../testData/FieldValidations/ConditionalValidation";
@@ -485,7 +486,10 @@ export function isProfitMarginTransactionType(value: unknown): boolean {
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
-  return PROFIT_MARGIN_TRANSACTION_TYPE_LABELS.has(normalized);
+  if (!normalized) return false;
+  return normalized.split(/[,;|]+/).some((part) =>
+    PROFIT_MARGIN_TRANSACTION_TYPE_LABELS.has(part.trim())
+  );
 }
 
 /**
@@ -1652,6 +1656,14 @@ async function buildSubmitFlowRowValuesForWrite(
   rowData: Record<string, any>,
   requiredColumns?: string[]
 ): Promise<Record<string, unknown>> {
+  const txnHeader = "Invoice Transaction Type Code";
+  const stampedTxn = ensureBtom001BaseTxnCell(
+    String(rowData[txnHeader] ?? ""),
+    String(rowData["Invoice Type Code"] ?? "")
+  );
+  if (stampedTxn !== String(rowData[txnHeader] ?? "").trim()) {
+    rowData = { ...rowData, [txnHeader]: stampedTxn };
+  }
   const templateHeaders = await getCachedInvoiceTemplateHeaders();
   const allowedColumnNames = new Set(
     (requiredColumns && requiredColumns.length > 0
@@ -1837,14 +1849,15 @@ export async function generateInvoiceFromSubmitData(
 export async function generateBulkSingleItemSubmitInvoices(
   rowData: Record<string, any>,
   count: number,
-  testFiles?: string[]
+  testFiles?: string[],
+  issueDateOverride?: Date
 ): Promise<{ filePath: string; invoiceNumbers: string[]; batchPrefix: string }> {
   if (!Number.isInteger(count) || count < 1) {
     throw new Error(`generateBulkSingleItemSubmitInvoices: count must be >= 1, got ${count}`);
   }
 
   const batchPrefix = buildUniqueSubmitInvoiceNumber();
-  const todayDate = getTodayDate();
+  const todayDate = issueDateOverride ?? getTodayDate();
   const invoiceNumbers = Array.from({ length: count }, (_, i) => `${batchPrefix}-${i + 1}`);
 
   const rowPayloads: Array<Record<string, unknown>> = [];

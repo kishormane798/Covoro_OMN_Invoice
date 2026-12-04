@@ -18,6 +18,7 @@ import {
 } from "../../utils/excel/invoiceExcel";
 import { DashboardPage } from "../../pageObjects/OMN_DashboardPage";
 import { flowLog } from "../diagnosticLog";
+import { buildMultiTxnSelectionScenarioRow } from "./conditionalValidationHelper";
 
 /** Default 2m: parallel workers queue backend processing; override with SUBMIT_INVOICE_DELIVERY_TIMEOUT_MS (ms). */
 const SUBMIT_INVOICE_DELIVERY_TIMEOUT_MS = (() => {
@@ -155,6 +156,22 @@ export async function runSubmitInvoiceCase(
     timeoutMs: SUBMIT_INVOICE_DELIVERY_TIMEOUT_MS,
   });
   flowLog("SubmitInvoice", `Delivery confirmed for ${invoiceNumber}.`);
+}
+
+/** Valid BTOM-001 combinations: build the Excel row, then upload and wait for delivery. */
+export async function runSubmitMultiTxnSelectionCase(
+  page: Page,
+  scenario: {
+    invoiceTransactionTypeCode: string;
+    invoiceTypeCode: string;
+  }
+): Promise<void> {
+  const built = buildMultiTxnSelectionScenarioRow(scenario);
+  const data: Record<string, string> = {};
+  for (const [key, value] of Object.entries(built)) {
+    if (value != null) data[key] = value;
+  }
+  await runSubmitInvoiceCase(page, data);
 }
 
 /**

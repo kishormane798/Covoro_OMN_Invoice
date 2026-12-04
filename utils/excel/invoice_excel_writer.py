@@ -170,9 +170,12 @@ def _clone_data_row_used_columns(ws, header_row: int, src_row: int, dst_row: int
 
 
 def is_profit_margin_transaction_type(value: object) -> bool:
-    """True when Invoice Transaction Type Code requires Total Amount Due (Profit Margin)."""
+    """True when any BTOM-001 label requires Total Amount Due (Profit Margin)."""
     normalized = " ".join(str(value or "").split()).strip().lower()
-    return normalized in _PROFIT_MARGIN_TRANSACTION_TYPE_LABELS
+    if not normalized:
+        return False
+    parts = [part.strip() for part in normalized.replace(";", ",").replace("|", ",").split(",")]
+    return any(part in _PROFIT_MARGIN_TRANSACTION_TYPE_LABELS for part in parts)
 
 
 def normalize_invoice_header_label(name: str) -> str:
