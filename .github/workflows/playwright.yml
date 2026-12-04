@@ -1,7 +1,7 @@
 # Cron 05:00 IST Mon–Fri: Covoro field → Covoro formula → Covoro conditional → Covoro multi-transaction selection → Covoro submit multi-item multi-transaction.
 # Only that Covoro sequence runs on the schedule. Simplified, UI, Sanity, and other submit specs stay manual.
 # Submit is manual and one job: submit, ui submit, ui submit multi. Not split into submit 1, submit 2, …
-# Manual Run: Create → Conditional Create; Edit → Conditional Edit; Covoro field → formula → conditional
+# Manual Run: Create → Conditional Create; Edit → Conditional Edit; Covoro field → formula → conditional → multi-transaction selection → submit multi-item multi-transaction
 # (same for Simplified Excel). Copy without scheduled_wave stops after Conditional Copy.
 # Email digest (pass / fail / skip / flaky) → repo Variable EMAIL_RECIPIENTS_BASE (comma-separated).
 name: Oman E-Invoice — Playwright
@@ -39,7 +39,7 @@ on:
           - covoro_ui_conditional_create
           - covoro_ui_conditional_edit
       scheduled_wave:
-        description: "On Covoro field: morning queue continues through Covoro formula, Covoro conditional, Covoro multi-transaction selection, and Covoro submit multi-item multi-transaction. Leave off to stop after the Covoro field family (field, formula, conditional). Other suites stay manual."
+        description: "On Covoro field: morning queue continues through Covoro formula, Covoro conditional, Covoro multi-transaction selection, and Covoro submit multi-item multi-transaction. Covoro conditional always continues into those two Covoro specs. Other suites stay manual."
         type: boolean
         required: false
         default: false

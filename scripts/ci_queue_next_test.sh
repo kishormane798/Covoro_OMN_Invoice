@@ -43,7 +43,9 @@ expect covoro_ui_conditional_create false "" false
 expect covoro_ui_edit false covoro_ui_conditional_edit false
 expect covoro_field false covoro_formula false
 expect covoro_formula false covoro_conditional false
-expect covoro_conditional false "" false
+expect covoro_conditional false covoro_multi_txn false
+expect covoro_multi_txn false covoro_submit_multi_txn false
+expect covoro_submit_multi_txn false "" false
 expect simplified_field false simplified_formula false
 expect simplified_formula false simplified_conditional false
 expect covoro_submit_single false "" false
