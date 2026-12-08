@@ -4,6 +4,8 @@
  * Default `chromium` run (`npx playwright test` / `npm test`): any non-UI spec. Pass a path to run one file
  * (e.g. `npx playwright test tests/OMN_SubmitInvoice_MultiItem_CovoroTemplate_Test.spec.ts`).
  * UI specs (`UI*.spec.ts`, `UIMaster*.spec.ts`) run under project `chromium-ui`.
+ * Subscription specs under `tests/subscription` run under project `chromium-subscription`
+ * and log in on a fresh browser (`freshPage`), not the invoice storageState.
  * Video is always recorded (saved under test-results/). Trace is off.
  *
  * Workers: default is 5 so Worker 1…5 maps to TIN 1779700001…5 (`TEST_PARALLEL_INDEX` 0…4). When `CI=true`, default is 1 unless
@@ -94,13 +96,21 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: [/UI.*\.spec\.ts$/, /UIMaster.*\.spec\.ts$/, /previous-code/],
+      testIgnore: [/UI.*\.spec\.ts$/, /UIMaster.*\.spec\.ts$/, /previous-code/, /[\\/]subscription[\\/]/],
       use: chromiumProjectUse(),
     },
     {
       name: 'chromium-ui',
       testMatch: [/UI.*\.spec\.ts$/, /UIMaster.*\.spec\.ts$/],
       use: chromiumProjectUse(),
+    },
+    {
+      name: 'chromium-subscription',
+      testMatch: /[\\/]subscription[\\/].*\.spec\.ts$/,
+      use: {
+        ...chromiumProjectUse(),
+        storageState: { cookies: [], origins: [] },
+      },
     },
   ],
 });

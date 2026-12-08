@@ -61,6 +61,15 @@ async function captureSessionStorage(page: Page): Promise<Record<string, string>
   });
 }
 
+/** True when this Playwright invocation is subscription-only (no invoice storageState). */
+function isSubscriptionOnlyRun(): boolean {
+  const args = process.argv.join(' ');
+  return (
+    /--project(?:=|\s+)chromium-subscription\b/.test(args) ||
+    /[\\/]tests[\\/]subscription\b/.test(args)
+  );
+}
+
 async function globalSetup(config: FullConfig) {
   const configuredBaseUrl = config.projects[0]?.use?.baseURL;
   const baseUrl = resolveBaseUrl(
@@ -71,6 +80,14 @@ async function globalSetup(config: FullConfig) {
   const password = process.env.TEST_USER_PASSWORD;
   clearSiteUnavailableMarker();
   clearConsecutiveFailSkipMarker();
+
+  // Subscription project uses empty storageState and its own auth; skip invoice login.
+  if (isSubscriptionOnlyRun()) {
+    deleteAuthSnapshots();
+    writeFileSync(STORAGE_STATE_FILE, JSON.stringify({ cookies: [], origins: [] }, null, 2));
+    console.log('[global-setup] subscription-only run — skipped invoice login');
+    return;
+  }
 
   if (!email || !password) {
     throw new Error(
