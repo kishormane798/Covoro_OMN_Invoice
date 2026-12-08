@@ -3,6 +3,8 @@
  * One row per UI Creation case from the QA matrix. Covoro Excel, Simplified Excel,
  * and Create / Edit / Copy reuse these rows.
  * Excel cells are Master labels, never Peppol bit strings.
+ * Accepted rows name the IBR-138-OM … IBR-149-OM rule for each subject
+ * transaction type on the row. Rejected rows already name the rule they break.
  */
 
 export type MultiTxnSelectionScenario = {
@@ -2376,3 +2378,48 @@ export const MULTI_TXN_SELECTION_SCENARIOS: MultiTxnSelectionScenario[] = [
     expectedErrorField: TXN_FIELD,
   },
 ];
+
+/** Subject of each exclusion rule ("cannot be {type} if …"). */
+const TXN_SUBJECT_RULES: ReadonlyArray<readonly [string, string]> = [
+  ["Self-billed Invoice", "IBR-138-OM"],
+  ["Third-party Invoice", "IBR-139-OM"],
+  ["Summary Invoice", "IBR-140-OM"],
+  ["Continuous Supply", "IBR-141-OM"],
+  ["Export Invoice", "IBR-142-OM"],
+  ["Deemed Supply Invoice", "IBR-143-OM"],
+  ["Import of Services (RCM)", "IBR-144-OM"],
+  ["Profit Margin Invoice", "IBR-145-OM"],
+  ["Profit Margin Self-Invoice", "IBR-146-OM"],
+  ["Import of Goods", "IBR-147-OM"],
+  ["E-commerce Transaction", "IBR-148-OM"],
+  ["Simplified Tax Invoice", "IBR-149-OM"],
+];
+
+const RULE_RANGE_LABEL = "IBR-138-OM to IBR-149-OM";
+
+/**
+ * Rules this allowed combination follows: every exclusion whose subject
+ * type is selected. Special Zone without Simplified is the allowed side of
+ * IBR-149-OM. Full Tax alone is not the subject of any of these rules.
+ */
+function exclusionRulesForAllowedTxn(cell: string): string {
+  const labels = cell.split(",").map((part) => part.trim());
+  const rules = TXN_SUBJECT_RULES.filter(([label]) => labels.includes(label)).map(
+    ([, ruleId]) => ruleId
+  );
+  if (rules.length > 0) return rules.join(", ");
+  if (labels.includes("Special Zone Supplies")) return "IBR-149-OM";
+  return "Full Tax Invoice is allowed on its own";
+}
+
+for (const scenario of MULTI_TXN_SELECTION_SCENARIOS) {
+  if (scenario.ruleId !== RULE_RANGE_LABEL) continue;
+  const rules = exclusionRulesForAllowedTxn(scenario.invoiceTransactionTypeCode);
+  const from = `(${RULE_RANGE_LABEL})`;
+  const to = `(${rules})`;
+  scenario.ruleId = rules;
+  scenario.title = scenario.title.replace(from, to);
+  scenario.uiCreateTitle = scenario.uiCreateTitle.replace(from, to);
+  scenario.uiEditTitle = scenario.uiEditTitle.replace(from, to);
+  scenario.uiCopyTitle = scenario.uiCopyTitle.replace(from, to);
+}

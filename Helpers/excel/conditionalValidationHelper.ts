@@ -3076,6 +3076,11 @@ export function buildAmountQuantitySignScenarioRow(
 /**
  * IBR-138-OM … IBR-149-OM: one BTOM-001 cell with every selected Master label.
  * Companions keep sibling rules from masking the combination result.
+ *
+ * Import of Goods + Special Zone Supplies share one buyer textual-code cell:
+ * IBR-152-OM requires Special Zone License Number only when buyer subdivision
+ * is not Mainland Oman (MO). Set buyer subdivision to MO, then IBR-153-OM can
+ * use Importer Customs ID. Seller subdivision stays the free-zone value.
  */
 export function buildMultiTxnSelectionScenarioRow(scenario: {
   invoiceTransactionTypeCode: string;
@@ -3094,6 +3099,25 @@ export function buildMultiTxnSelectionScenarioRow(scenario: {
     ...row,
     [FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD]: identifierTxn,
   });
+  if (
+    labels.includes(FV.TXN_IMPORT_OF_GOODS) &&
+    labels.includes(FV.TXN_SPECIAL_ZONE_SUPPLIES)
+  ) {
+    const mainland = masterLabelIncluding(
+      omanCountrySubdivisionValidTestData,
+      "Mainland",
+      FV.MAINLAND_OMAN_COUNTRY_SUBDIVISION_CL13
+    );
+    const importerCustomsIdCode = masterLabelIncluding(
+      buyerSellerIdentifierCodeValidTestData,
+      "Importer Customs ID",
+      "Importer Customs ID"
+    );
+    row[FV.BUYER_COUNTRY_SUBDIVISION_CODE_FIELD] = mainland;
+    row[FV.BUYER_IDENTIFIER_SCHEME_FIELD] = "";
+    row[FV.BUYER_IDENTIFIER_TEXTUAL_CODE_FIELD] = importerCustomsIdCode;
+    row[FV.BUYER_IDENTIFIER_FIELD] = "IMP-CUST-001";
+  }
   row[FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD] = actualTxn;
   return applyTxnExclusionInvoiceType(row, scenario.invoiceTypeCode);
 }
