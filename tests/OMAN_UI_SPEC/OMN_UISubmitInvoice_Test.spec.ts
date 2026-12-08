@@ -1,6 +1,10 @@
 import { test } from "../../Src/baseTest";
 import { invoiceData } from "../../testData/FieldValidations/SubmitInvoice";
-import { shouldSkipSubmitSelfBilledCase } from "../../testData/FieldValidations/SubmitInvoiceMultiItem";
+import {
+  combinationSingleItemSubmitCases,
+  shouldSkipSubmitSelfBilledCase,
+} from "../../testData/FieldValidations/SubmitInvoiceMultiItem";
+import { splitOmanTxnMasterLabels } from "../../testData/FieldValidations/ConditionalValidation";
 import {
   omnUiSubmitTransactionTypeSelections,
   runOmnUiSubmitInvoiceMultiItemCase,
@@ -29,5 +33,27 @@ test.describe("Create Invoice via UI with one line", () => {
         }
       );
     }
+  }
+});
+
+test.describe("Create Invoice via UI — transaction type combinations, one line", () => {
+  test.describe.configure({ mode: "parallel", retries: 0 });
+
+  for (const tc of combinationSingleItemSubmitCases) {
+    const row = tc.rows[0] ?? {};
+    const transactionTypes = splitOmanTxnMasterLabels(
+      row["Invoice Transaction Type Code"] ?? ""
+    );
+    const transactionLabel = transactionTypes.join(" and ");
+    const currency = row["Invoice Currency Code"] ?? "OMR";
+    const taxRate = String(row["Tax Rate"] ?? "").trim();
+    const taxLabel = taxRate ? `${row["Tax Category"]} ${taxRate}%` : row["Tax Category"];
+    test(
+      `Given invoice type ${row["Invoice Type Code"] ?? ""} and transaction type ${transactionLabel} with ${taxLabel} (${currency}, 1 line) — When the invoice is created on the form and submitted — Then the invoice should be delivered.`,
+      async ({ page }) => {
+        test.setTimeout(OMN_UI_SUBMIT_INVOICE_TEST_TIMEOUT_MS);
+        await runOmnUiSubmitInvoiceMultiItemCase(page, [row], { transactionTypes });
+      }
+    );
   }
 });

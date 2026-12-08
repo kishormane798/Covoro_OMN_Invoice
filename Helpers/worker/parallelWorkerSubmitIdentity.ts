@@ -2,8 +2,8 @@
  * Playwright worker index 0–4 maps to Oman VATIN slots (mod 5). Dashboard card selection must match Python row patch
  * in `invoice_excel_writer.py` (`_apply_parallel_worker_identity_to_row`).
  *
- * Seller slots come from `OMN_EINVOICE_SELLER_TIN_SLOTS`. TRN/TIN stays the OM-prefixed VATIN;
- * Peppol electronic address is the same value in lowercase (`om…`).
+ * Seller slots come from `OMN_EINVOICE_SELLER_TIN_SLOTS`. TRN/TIN stays the OM-prefixed VATIN.
+ * Peppol electronic address is lowercase (`om…`), except OM1108202600–OM1108202604, which stay `OM…`.
  */
 
 import {
@@ -77,10 +77,23 @@ export function electronicTinForParallelIndex(parallelIndex: number): string {
   return slots[slot % slots.length];
 }
 
-/** Peppol electronic address for an Oman worker VATIN (`OM…` → `om…`). */
+/** These seller slots keep a capital `OM` Peppol ID. Other Oman VATINs stay lowercase. */
+const OMAN_PEPPOL_KEEP_UPPERCASE_TINS = new Set([
+  "OM1108202600",
+  "OM1108202601",
+  "OM1108202602",
+  "OM1108202603",
+  "OM1108202604",
+]);
+
+/** Peppol electronic address for an Oman worker VATIN (`OM…` → `om…`, except the slots above). */
 export function omanElectronicAddressFromWorkerTin(vat: string): string {
   const s = vat.trim();
-  return /^OM\d{10}$/i.test(s) ? s.toLowerCase() : s;
+  if (!/^OM\d{10}$/i.test(s)) {
+    return s;
+  }
+  const upper = `OM${s.slice(2)}`;
+  return OMAN_PEPPOL_KEEP_UPPERCASE_TINS.has(upper) ? upper : s.toLowerCase();
 }
 
 /**
@@ -113,7 +126,7 @@ export function parallelWorkerDashboardOpenOpts(options?: {
 
 /**
  * Worker TRN/TIN for Excel/UI rows. Oman VATIN stays the `.env` slot (dashboard card);
- * Peppol electronic address is the lowercase form (`om…`).
+ * Peppol electronic address is lowercase (`om…`), except OM1108202600–OM1108202604.
  */
 export function workerVatIdentifierForParallelIndex(parallelIndex?: number): string {
   return electronicTinForParallelIndex(parallelIndex ?? getParallelWorkerIndex());

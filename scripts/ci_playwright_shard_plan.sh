@@ -28,7 +28,7 @@ case "$MODE" in
     SPEC="tests/OMN_MultiTxnSelection_CovoroTemplate_Test.spec.ts"
     ;;
   covoro_submit_multi_txn)
-    SPEC="tests/OMN_SubmitInvoice_MultiItem_MultiTxn_CovoroTemplate_Test.spec.ts"
+    SPEC="tests/OMN_SubmitInvoice_MultiItem_CovoroTemplate_Test.spec.ts"
     ;;
   covoro_submit_single|submit|submit\ [1-9]*)
     SPEC="tests/OMN_SubmitInvoice_CovoroTemplate_Test.spec.ts"

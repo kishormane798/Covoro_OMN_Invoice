@@ -1,20 +1,9 @@
 /**
- * Oman submit single-item matrix (Excel header keys).
- * 32 invoice types × 15 transaction types × 4 tax categories, except
- * IBR-086-OM: Profit Margin Self-Invoice uses only Not subject to VAT,
- * IBR-177-OM: Self billed credit note (261) / Self-billed invoice (389)
- * only pair with Self-billed Invoice, Import of Services (RCM), Profit
- * Margin Self-Invoice, or Import of Goods, IBR-138-OM: BTOM-001 must
- * not combine Self-billed with Third-party / Export / RCM / Profit
- * margin / Profit Margin Self-Invoice / Import of Goods, IBR-139-OM:
- * Self-billed Invoice/credit note cannot also be Third-party Invoice on
- * BTOM-001, IBR-140-OM: BTOM-001 must not combine Summary with
- * Continuous / Export / Profit margin / Profit Margin Self-Invoice /
- * Import of Goods, IBR-141-OM: BTOM-001 must not combine Continuous
- * Supply with Summary / Deemed Supply / Profit margin / Profit Margin
- * Self-Invoice / Import of Goods, and IBR-142-OM … IBR-149-OM:
- * BTOM-001 must not combine each subject txn with its named exclusion
- * partners (single Master labels never violate these pair rules).
+ * Oman submit single-item rows (Excel header keys).
+ * Every invoice type except Self-billed invoice and Self billed credit note,
+ * paired only with Full Tax Invoice and Simplified Tax Invoice.
+ * Four tax categories per pair (Standard, Zero rated, Exempt, Not subject to VAT).
+ * Other transaction types are covered by the multi-transaction submit specs.
  * One Goods line per invoice (one tax category per invoice).
  */
 import * as FV from "./ConditionalValidation";
@@ -86,6 +75,12 @@ export function buildOmanSingleItemSubmitRows(): Record<string, string>[] {
     for (const txnEntry of invoiceTransactionTypeValidTestData) {
       const invoiceTypeCode = typeEntry.label;
       const txn = txnEntry.label;
+      if (
+        txn !== FV.TXN_FULL_TAX_INVOICE &&
+        txn !== FV.TXN_SIMPLIFIED_TAX_INVOICE
+      ) {
+        continue;
+      }
       if (shouldSkipSubmitSelfBilledCase(invoiceTypeCode)) {
         continue;
       }

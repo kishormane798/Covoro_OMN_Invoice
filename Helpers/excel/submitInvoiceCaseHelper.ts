@@ -19,6 +19,7 @@ import {
 import { DashboardPage } from "../../pageObjects/OMN_DashboardPage";
 import { flowLog } from "../diagnosticLog";
 import { buildMultiTxnSelectionScenarioRow } from "./conditionalValidationHelper";
+import * as FV from "../../testData/FieldValidations/ConditionalValidation";
 
 /** Default 2m: parallel workers queue backend processing; override with SUBMIT_INVOICE_DELIVERY_TIMEOUT_MS (ms). */
 const SUBMIT_INVOICE_DELIVERY_TIMEOUT_MS = (() => {
@@ -82,6 +83,38 @@ function applySubmitTaxCategoryAndRateRules(data: Record<string, string>): Recor
   return next;
 }
 
+/**
+ * IBT-160 / IBT-161 on Profit Margin Invoice, Profit Margin Self-Invoice,
+ * and any BTOM-001 combination that includes either label.
+ */
+function applyProfitMarginItemAttributes(
+  data: Record<string, string>
+): Record<string, string> {
+  const labels = FV.splitOmanTxnMasterLabels(
+    String(data[FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD] ?? "")
+  );
+  const profitMargin =
+    labels.includes(FV.TXN_PROFIT_MARGIN_INVOICE) ||
+    labels.includes(FV.TXN_PROFIT_MARGIN_SELF_INVOICE);
+  if (!profitMargin) {
+    return data;
+  }
+  const next = { ...data };
+  if (!String(next[FV.ITEM_ATTRIBUTE_NAME_FIELD] ?? "").trim()) {
+    next[FV.ITEM_ATTRIBUTE_NAME_FIELD] = "Color";
+  }
+  if (!String(next[FV.ITEM_ATTRIBUTE_VALUE_FIELD] ?? "").trim()) {
+    next[FV.ITEM_ATTRIBUTE_VALUE_FIELD] = "Silver";
+  }
+  return next;
+}
+
+function prepareSubmitRow(data: Record<string, string>): Record<string, string> {
+  return mergeSubmitInvoiceOverrides(
+    applyProfitMarginItemAttributes(applySubmitTaxCategoryAndRateRules(data))
+  );
+}
+
 /** Merge stable money/qty overrides without overwriting tax category columns from test data. */
 function mergeSubmitInvoiceOverrides(data: Record<string, string>): Record<string, string> {
   return { ...data, ...FORMULA_INPUT_OVERRIDES };
@@ -92,9 +125,7 @@ export async function runSubmitInvoiceUploadSanityCase(
   page: Page,
   data: Record<string, string>
 ): Promise<{ invoiceNumber: string; filePath: string }> {
-  const submissionData = mergeSubmitInvoiceOverrides(
-    applySubmitTaxCategoryAndRateRules(data)
-  );
+  const submissionData = prepareSubmitRow(data);
 
   const { filePath, invoiceNumber } = await generateInvoiceFromSubmitData(
     submissionData
@@ -123,9 +154,7 @@ export async function runSubmitInvoiceCase(
   page: Page,
   data: Record<string, string>
 ) {
-  const submissionData = mergeSubmitInvoiceOverrides(
-    applySubmitTaxCategoryAndRateRules(data)
-  );
+  const submissionData = prepareSubmitRow(data);
 
   const { filePath, invoiceNumber } = await generateInvoiceFromSubmitData(
     submissionData
@@ -182,9 +211,7 @@ export async function runSubmitInvoiceAsPdfCase(
   page: Page,
   data: Record<string, string>
 ) {
-  const submissionData = mergeSubmitInvoiceOverrides(
-    applySubmitTaxCategoryAndRateRules(data)
-  );
+  const submissionData = prepareSubmitRow(data);
 
   const { filePath, invoiceNumber } = await generateInvoiceFromSubmitData(
     submissionData
@@ -230,7 +257,7 @@ export async function runSubmitInvoiceMultiItemCase(
   }
 
   const submissionRows = rows.map((r) => ({
-    ...mergeSubmitInvoiceOverrides(applySubmitTaxCategoryAndRateRules(r)),
+    ...prepareSubmitRow(r),
     ...options?.inputOverrides,
   }));
 
@@ -281,9 +308,7 @@ export async function runBulkSubmitInvoiceCase(
 ) {
   const invoiceCount = options?.invoiceCount ?? 5;
   const bulkAction = options?.bulkAction ?? "Submit";
-  const submissionData = mergeSubmitInvoiceOverrides(
-    applySubmitTaxCategoryAndRateRules(data)
-  );
+  const submissionData = prepareSubmitRow(data);
 
   const { filePath, invoiceNumbers, batchPrefix } = await generateBulkSingleItemSubmitInvoices(
     submissionData,

@@ -588,14 +588,18 @@ export function btom001EnsureBaseTxnLabels(labels: readonly string[]): string[] 
 
 /**
  * Excel BTOM-001 cell. Full Tax and Simplified may stand alone.
- * A companion with no base is paired with Full Tax (or Simplified when Full Tax
- * is not allowed). A cell that already has a base is left unchanged, including
- * a forbidden pair. Self-billed document types stay on IBR-177 labels when
- * adding Full Tax would make that cell illegal.
+ * Every other transaction type is a companion and is paired with Full Tax
+ * (or Simplified when Full Tax is not allowed): Self-billed Invoice,
+ * Third-party Invoice, Summary Invoice, Continuous Supply, Export Invoice,
+ * Deemed Supply Invoice, Import of Services (RCM), Profit Margin Invoice,
+ * Profit Margin Self-Invoice, E-commerce Transaction, Import of Goods,
+ * Special Zone Supplies, and Prepayment Invoice.
+ * A cell that already has a base is left unchanged, including a forbidden pair.
+ * Full Tax alone stays Full Tax.
  */
 export function ensureBtom001BaseTxnCell(
   cell: string,
-  invoiceTypeCode?: string
+  _invoiceTypeCode?: string
 ): string {
   const raw = String(cell ?? "").trim();
   if (!raw) return raw;
@@ -614,15 +618,7 @@ export function ensureBtom001BaseTxnCell(
   } catch {
     return raw;
   }
-  const joined = combineOmanTxnTypeDescriptions(...ensured);
-  if (
-    invoiceTypeCode &&
-    isIbr177CompatibleInvoiceTxnPair(invoiceTypeCode, raw) &&
-    !isIbr177CompatibleInvoiceTxnPair(invoiceTypeCode, joined)
-  ) {
-    return raw;
-  }
-  return joined;
+  return combineOmanTxnTypeDescriptions(...ensured);
 }
 
 /** True when BTOM-001 is a Peppol 20-bit string rather than a Master label. */

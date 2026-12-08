@@ -2,8 +2,8 @@ import { test } from "../../Src/baseTest";
 import * as FV from "../../testData/FieldValidations";
 import { splitOmanTxnMasterLabels } from "../../testData/FieldValidations/ConditionalValidation";
 import {
+  combinationMultiItemSubmitCases,
   multiItemInvoiceCases,
-  multiTxnMultiItemSubmitCases,
 } from "../../testData/FieldValidations/SubmitInvoiceMultiItem";
 import {
   omnUiSubmitTransactionTypeSelections,
@@ -40,18 +40,18 @@ test.describe("Create Invoice via UI with multi-item", () => {
   }
 });
 
-test.describe("Create Invoice via UI — valid transaction type combinations, multi-item", () => {
+test.describe("Create Invoice via UI — transaction type combinations, multiple lines", () => {
   test.describe.configure({ mode: "parallel", retries: 0 });
 
-  for (const tc of multiTxnMultiItemSubmitCases) {
+  for (const tc of combinationMultiItemSubmitCases) {
+    const first = tc.rows[0] ?? {};
     const transactionTypes = splitOmanTxnMasterLabels(
-      tc.rows[0]?.["Invoice Transaction Type Code"] ?? ""
+      first["Invoice Transaction Type Code"] ?? ""
     );
+    const transactionLabel = transactionTypes.join(" and ");
+    const currency = first["Invoice Currency Code"] ?? "OMR";
     test(
-      tc.name.replace(
-        "When the invoice has ",
-        "When the invoice is created on the form with "
-      ),
+      `Given invoice type ${first["Invoice Type Code"] ?? ""} and transaction type ${transactionLabel} (${currency}, ${tc.rows.length} lines) — When the invoice is created on the form and submitted — Then the invoice should be delivered.`,
       async ({ page }) => {
         test.setTimeout(OMN_UI_SUBMIT_INVOICE_MULTI_TEST_TIMEOUT_MS);
         await runOmnUiSubmitInvoiceMultiItemCase(page, tc.rows, {

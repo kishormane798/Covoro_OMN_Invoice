@@ -222,12 +222,10 @@ const LINE_LEVEL_CALCULATED_HEADERS = new Set([
 const PROFIT_MARGIN_DUE_HEADER = "Total Amount Due (Profit Margin)";
 
 /**
- * PINT has not defined a formula for Total Amount Due (Profit Margin).
- * A value that does not match the calculated amount is accepted.
- * When PINT defines the formula, set this to true so mismatch and
- * outside-tolerance cases expect an error file again.
+ * IBR-082-OM: Total Amount Due (Profit Margin) = Σ Total Amount Including VAT.
+ * A mismatch or a difference outside ±0.001 is an error file.
  */
-export const PINT_DEFINES_TOTAL_AMOUNT_DUE_PROFIT_MARGIN_FORMULA = false;
+export const PINT_DEFINES_TOTAL_AMOUNT_DUE_PROFIT_MARGIN_FORMULA = true;
 
 export function calculatedFieldMismatchExpectsError(
   target: Pick<CalculatedFieldMismatchTarget, "excelHeader">
@@ -854,9 +852,17 @@ export function buildFormulaSubmitRow(
   // Re-apply formula inputs after identity so discount/qty/rate feed generate totals.
   // Then fill Profit Margin companions (overlay only has camelCase formula keys).
   // Document-level VAT/exemption must run last so they match the final item tax.
-  return applyDocumentLevelCompanionsToSubmitRow(
+  const rowOut = applyDocumentLevelCompanionsToSubmitRow(
     applyProfitMarginRequiredFields(overlayHeaderValues(identified, overlay))
   );
+  // Single-line submit already pairs a companion with Full Tax. Multi-line submit
+  // does not, so Profit Margin Invoice alone is rejected before IBR-082-OM is checked.
+  const txnHeader = FV.INVOICE_TRANSACTION_TYPE_CODE_FIELD;
+  rowOut[txnHeader] = FV.ensureBtom001BaseTxnCell(
+    rowOut[txnHeader] ?? "",
+    rowOut["Invoice Type Code"]
+  );
+  return rowOut;
 }
 
 async function generateFormulaWorkbook(
@@ -968,8 +974,7 @@ export async function runCalculatedFieldMismatchErrorScenario(
     CALCULATED_FIELD_MISMATCH_DELTA,
     options
   );
-  // Total Amount Due (Profit Margin): accepted until PINT defines the formula.
-  // Flip PINT_DEFINES_TOTAL_AMOUNT_DUE_PROFIT_MARGIN_FORMULA to expect an error.
+  // IBR-082-OM: a Profit Margin total that is not Σ Total Amount Including VAT is an error.
   if (!calculatedFieldMismatchExpectsError(target)) {
     await uploadAndVerify(page, filePath);
     return;
@@ -1017,8 +1022,7 @@ export async function runCalculatedFieldOutsideToleranceErrorScenario(
     outsideDelta,
     options
   );
-  // Total Amount Due (Profit Margin): accepted until PINT defines the formula.
-  // Flip PINT_DEFINES_TOTAL_AMOUNT_DUE_PROFIT_MARGIN_FORMULA to expect an error.
+  // IBR-082-OM: outside ±0.001 of Σ Total Amount Including VAT is an error.
   if (!calculatedFieldMismatchExpectsError(target)) {
     await uploadAndVerify(page, filePath);
     return;

@@ -1353,10 +1353,11 @@ export async function generateInvoiceExcel(
   setCell("Invoice Currency Code", formulaInputCell(data.invoiceCurrencyCode));
   setCell("Currency Exchange Rate", formulaInputCell(data.currencyRate));
   if (data.invoiceTransactionTypeCode !== undefined) {
-    setCell(
-      "Invoice Transaction Type Code",
-      formulaInputCell(data.invoiceTransactionTypeCode)
+    const stampedTxn = ensureBtom001BaseTxnCell(
+      String(data.invoiceTransactionTypeCode ?? ""),
+      data.invoiceTypeCode != null ? String(data.invoiceTypeCode) : undefined
     );
+    setCell("Invoice Transaction Type Code", formulaInputCell(stampedTxn));
   }
   setCell("Item Price Base Quantity", formulaInputCell(data.itemPriceBaseQty));
   setCell("Item Gross Price", formulaInputCell(data.itemGrossPrice));
@@ -2085,6 +2086,15 @@ async function buildSubmitFlowMultiLineRowPayloads(
     const rowValues: Record<string, unknown> = {};
     for (const [header, value] of Object.entries(row)) {
       rowValues[header] = value;
+    }
+    const txnHeader = "Invoice Transaction Type Code";
+    const originalTxn = String(row[txnHeader] ?? "").trim();
+    const stampedTxn = ensureBtom001BaseTxnCell(
+      originalTxn,
+      String(row["Invoice Type Code"] ?? "")
+    );
+    if (stampedTxn !== originalTxn) {
+      rowValues[txnHeader] = stampedTxn;
     }
 
     Object.assign(

@@ -1,23 +1,12 @@
 /**
- * Oman submit multi-item matrix (Excel header keys).
- * 32 invoice types × 14 transaction types (Profit Margin Self-Invoice
- * omitted — IBR-086-OM requires every line tax category O, which this
- * mixed 4-category matrix cannot satisfy); IBR-177-OM further limits
- * Self billed credit note / Self-billed invoice to Self-billed Invoice,
- * Import of Services (RCM), and Import of Goods (Profit Margin
- * Self-Invoice already omitted). IBR-138-OM further drops any BTOM-001
- * cell that combines Self-billed with Third-party / Export / RCM /
- * Profit margin / Profit Margin Self-Invoice / Import of Goods.
- * IBR-139-OM further drops Self-billed combined with Third-party
- * Invoice on BTOM-001. IBR-140-OM further drops any BTOM-001 cell that
- * combines Summary with Continuous / Export / Profit margin / Profit
- * Margin Self-Invoice / Import of Goods. IBR-141-OM further drops any
- * BTOM-001 cell that combines Continuous Supply with Summary / Deemed
- * Supply / Profit margin / Profit Margin Self-Invoice / Import of Goods.
- * IBR-142-OM … IBR-149-OM further drop subject ⊕ named partner
- * combinations (single Master labels never violate these pair rules).
- * Each case 4 lines
- * (2 Goods + 2 Services, all 4 Oman tax categories, OMR).
+ * Oman submit rows (Excel header keys).
+ * Single transaction: Full Tax Invoice and Simplified Tax Invoice only,
+ * every invoice type except Self-billed invoice and Self billed credit note.
+ * Other transaction types are allowed combinations, each crossed with every
+ * invoice type except Self-billed invoice and Self billed credit note.
+ * Transaction type Self-billed Invoice still runs. Single-line cases use one allowed tax
+ * category. Multi-line cases put each allowed tax category on its own item.
+ * Profit Margin Self-Invoice uses Not subject to VAT only.
  */
 import {
   buildValidOmanFullTaxInvoiceRow,
@@ -303,9 +292,10 @@ function overlayLine(
   };
   // CL-11-OM: BTOM-025 required on every line for Profit Margin txn types
   // (goods and services).
+  const labels = FV.splitOmanTxnMasterLabels(txn);
   if (
-    txn === FV.TXN_PROFIT_MARGIN_INVOICE ||
-    txn === FV.TXN_PROFIT_MARGIN_SELF_INVOICE
+    labels.includes(FV.TXN_PROFIT_MARGIN_INVOICE) ||
+    labels.includes(FV.TXN_PROFIT_MARGIN_SELF_INVOICE)
   ) {
     line[FV.PROFIT_MARGIN_ITEM_TYPE_CODE_FIELD] =
       FV.PROFIT_MARGIN_ITEM_TYPE_SAMPLE;
@@ -319,6 +309,12 @@ export function buildOmanMultiItemSubmitCases(): MultiItemSubmitInvoiceCase[] {
     for (const txnEntry of invoiceTransactionTypeValidTestData) {
       const invoiceTypeCode = typeEntry.label;
       const txn = txnEntry.label;
+      if (
+        txn !== FV.TXN_FULL_TAX_INVOICE &&
+        txn !== FV.TXN_SIMPLIFIED_TAX_INVOICE
+      ) {
+        continue;
+      }
       if (shouldSkipSubmitSelfBilledCase(invoiceTypeCode)) {
         continue;
       }
@@ -456,6 +452,133 @@ export function buildMultiTxnMultiItemSubmitCases(): MultiItemSubmitInvoiceCase[
 
 export const multiTxnMultiItemSubmitCases: MultiItemSubmitInvoiceCase[] =
   buildMultiTxnMultiItemSubmitCases();
+
+function txnCellIsIllegal(txnCell: string): boolean {
+  return (
+    FV.txnViolatesIbr138Om(txnCell) ||
+    FV.txnViolatesIbr139Om(txnCell) ||
+    FV.txnViolatesIbr140Om(txnCell) ||
+    FV.txnViolatesIbr141Om(txnCell) ||
+    FV.txnViolatesIbr142Om(txnCell) ||
+    FV.txnViolatesIbr143Om(txnCell) ||
+    FV.txnViolatesIbr144Om(txnCell) ||
+    FV.txnViolatesIbr145Om(txnCell) ||
+    FV.txnViolatesIbr146Om(txnCell) ||
+    FV.txnViolatesIbr147Om(txnCell) ||
+    FV.txnViolatesIbr148Om(txnCell) ||
+    FV.txnViolatesIbr149Om(txnCell)
+  );
+}
+
+/** Allowed multi-transaction cells (more than one type). Full Tax and Simplified alone stay in the single-transaction matrix. */
+export function validCombinationTxnCells(): string[] {
+  const seen = new Set<string>();
+  const cells: string[] = [];
+  for (const scenario of MULTI_TXN_SELECTION_SCENARIOS) {
+    if (scenario.shouldError) continue;
+    const cell = scenario.invoiceTransactionTypeCode.trim();
+    if (FV.splitOmanTxnMasterLabels(cell).length < 2) continue;
+    if (txnCellIsIllegal(cell) || seen.has(cell)) continue;
+    seen.add(cell);
+    cells.push(cell);
+  }
+  return cells;
+}
+
+function combinationCommonRow(
+  invoiceTypeCode: string,
+  txnCell: string
+): Record<string, string> {
+  let row = asStringRow(
+    buildMultiTxnSelectionScenarioRow({
+      invoiceTransactionTypeCode: txnCell,
+      invoiceTypeCode,
+    })
+  );
+  if (isSelfBilledInvoiceType(invoiceTypeCode)) {
+    row = applySelfBilledPartyIdentitySwap(row);
+  }
+  return row;
+}
+
+/** One line per allowed tax category. Profit Margin Self-Invoice is Not subject to VAT only. */
+function allowedSingleLineDefs(txnCell: string): readonly LineDef[] {
+  const labels = FV.splitOmanTxnMasterLabels(txnCell);
+  if (labels.includes(FV.TXN_PROFIT_MARGIN_SELF_INVOICE)) {
+    return [NOT_SUBJECT_LINE_DEFS[0]!];
+  }
+  return LINE_DEFS;
+}
+
+/** One item per allowed tax. Profit Margin Self-Invoice uses Not subject to VAT on every item. */
+function allowedMultiLineDefs(txnCell: string): readonly LineDef[] {
+  const labels = FV.splitOmanTxnMasterLabels(txnCell);
+  if (labels.includes(FV.TXN_PROFIT_MARGIN_SELF_INVOICE)) {
+    return NOT_SUBJECT_LINE_DEFS;
+  }
+  return LINE_DEFS;
+}
+
+/**
+ * Each allowed transaction combination × every invoice type IBR-177 accepts.
+ * Invoice types Self-billed invoice and Self billed credit note are omitted.
+ * Transaction type Self-billed Invoice still runs on the other invoice types.
+ * Single line: one case per allowed tax category.
+ */
+export function buildCombinationSingleItemSubmitCases(): MultiItemSubmitInvoiceCase[] {
+  const cases: MultiItemSubmitInvoiceCase[] = [];
+  for (const txnCell of validCombinationTxnCells()) {
+    for (const invoiceTypeCode of FV.OMAN_INVOICE_TYPES) {
+      if (shouldSkipSubmitSelfBilledCase(invoiceTypeCode)) {
+        continue;
+      }
+      if (!FV.isIbr177CompatibleInvoiceTxnPair(invoiceTypeCode, txnCell)) {
+        continue;
+      }
+      const common = combinationCommonRow(invoiceTypeCode, txnCell);
+      for (const def of allowedSingleLineDefs(txnCell)) {
+        cases.push({
+          name: `${invoiceTypeCode} | ${txnCell} | ${def.taxCategory}`,
+          rows: [overlayLine(common, def, txnCell)],
+        });
+      }
+    }
+  }
+  return cases;
+}
+
+/**
+ * Each allowed transaction combination × every invoice type IBR-177 accepts.
+ * Invoice types Self-billed invoice and Self billed credit note are omitted.
+ * Transaction type Self-billed Invoice still runs on the other invoice types.
+ * Multiple lines: every allowed tax category is on its own item.
+ */
+export function buildCombinationMultiItemSubmitCases(): MultiItemSubmitInvoiceCase[] {
+  const cases: MultiItemSubmitInvoiceCase[] = [];
+  for (const txnCell of validCombinationTxnCells()) {
+    const lineDefs = allowedMultiLineDefs(txnCell);
+    for (const invoiceTypeCode of FV.OMAN_INVOICE_TYPES) {
+      if (shouldSkipSubmitSelfBilledCase(invoiceTypeCode)) {
+        continue;
+      }
+      if (!FV.isIbr177CompatibleInvoiceTxnPair(invoiceTypeCode, txnCell)) {
+        continue;
+      }
+      const common = combinationCommonRow(invoiceTypeCode, txnCell);
+      cases.push({
+        name: `${invoiceTypeCode} | ${txnCell} | ${lineDefs.length} lines`,
+        rows: lineDefs.map((def) => overlayLine(common, def, txnCell)),
+      });
+    }
+  }
+  return cases;
+}
+
+export const combinationSingleItemSubmitCases: MultiItemSubmitInvoiceCase[] =
+  buildCombinationSingleItemSubmitCases();
+
+export const combinationMultiItemSubmitCases: MultiItemSubmitInvoiceCase[] =
+  buildCombinationMultiItemSubmitCases();
 
 export const MULTI_ITEM_SUBMIT_CASE_COUNT = multiItemInvoiceCases.length;
 

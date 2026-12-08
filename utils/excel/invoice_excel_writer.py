@@ -2233,10 +2233,24 @@ def _worker_vat_for_electronic(worker_el: str) -> str:
     return worker_el
 
 
+# Keep aligned with Helpers/worker/parallelWorkerSubmitIdentity.ts.
+# OM1108202600–OM1108202604 stay capital OM. Other slots (including OM170820260*) stay lowercase.
+_OMAN_PEPPOL_KEEP_UPPERCASE = {
+    "OM1108202600",
+    "OM1108202601",
+    "OM1108202602",
+    "OM1108202603",
+    "OM1108202604",
+}
+
+
 def _oman_electronic_address_from_worker_vat(worker_vat: str) -> str:
-    """Peppol electronic address is lowercase Oman VATIN (`OM…` → `om…`)."""
+    """Peppol electronic address is lowercase Oman VATIN, except the slots above."""
     s = str(worker_vat).strip()
     if len(s) == 12 and s[:2].upper() == "OM" and s[2:].isdigit():
+        upper = "OM" + s[2:]
+        if upper in _OMAN_PEPPOL_KEEP_UPPERCASE:
+            return upper
         return s.lower()
     return s
 
