@@ -13,10 +13,14 @@ import {
   writeSiteUnavailableMarker,
 } from '../utils/siteUnavailableMarker';
 import {
-  CONSECUTIVE_FAIL_SKIP_MESSAGE,
-  isConsecutiveFailSkipTripped,
+  acquireLoginRedirectTurn,
+  clearLoginRedirectCheck,
+  consecutiveFailSkipMessage,
   recordConsecutiveFailSkipFinalFailure,
   recordConsecutiveFailSkipPass,
+  recordLoginRedirectFinalFailure,
+  releaseLoginRedirectTurn,
+  shouldRunLoginRedirectChecksOneByOne,
 } from '../utils/consecutiveFailSkip';
 import { existsSync, readFileSync, unlinkSync } from 'node:fs';
 import path from 'path';
@@ -446,6 +450,35 @@ function playwrightWillRetry(testInfo: TestInfo): boolean {
   return testInfo.retry < configuredRetries(testInfo);
 }
 
+function attemptWillRetry(testInfo: TestInfo): boolean {
+  if (
+    testInfo.status === "passed" ||
+    testInfo.status === "skipped" ||
+    testInfo.status === "interrupted"
+  ) {
+    return false;
+  }
+  const retries = testInfo.project?.retries ?? 0;
+  return testInfo.retry < retries;
+}
+
+function isLoginUrl(url: string): boolean {
+  try {
+    return new URL(url).pathname.toLowerCase().includes("/login");
+  } catch {
+    return url.toLowerCase().includes("/login");
+  }
+}
+
+function endedOnLoginPage(page: Page): boolean {
+  try {
+    if (page.isClosed()) return false;
+    return isLoginUrl(page.url());
+  } catch {
+    return false;
+  }
+}
+
 test.beforeEach(async ({}, testInfo) => {
   testTimingByTest.set(testInfo, { startMs: Date.now() });
   // Remove stale xlsx from interrupted runs; skip suite if global login could not reach the app.
@@ -458,8 +491,19 @@ test.beforeEach(async ({}, testInfo) => {
       `Skipping because site/login is unavailable (${siteDown.baseUrl ?? 'BASE_URL'}). ${siteDown.reason ?? ''}`.trim()
     );
   }
-  if (isConsecutiveFailSkipTripped()) {
-    test.skip(true, CONSECUTIVE_FAIL_SKIP_MESSAGE);
+  const skipMessage = consecutiveFailSkipMessage();
+  if (skipMessage) {
+    test.skip(true, skipMessage);
+  }
+  if (shouldRunLoginRedirectChecksOneByOne()) {
+    acquireLoginRedirectTurn();
+    const skipAfterWait = consecutiveFailSkipMessage();
+    if (skipAfterWait) {
+      releaseLoginRedirectTurn();
+      test.skip(true, skipAfterWait);
+    } else if (!shouldRunLoginRedirectChecksOneByOne()) {
+      releaseLoginRedirectTurn();
+    }
   }
 
   generatedFiles.length = 0;
@@ -475,10 +519,12 @@ test.beforeEach(async ({}, testInfo) => {
 });
 
 
-test.afterEach(async ({}, testInfo) => {
+test.afterEach(async ({ page }, testInfo) => {
   const testEndedMs = Date.now();
   const isFailureLike = testInfo.status !== 'passed' && testInfo.status !== 'skipped';
+  const onLoginPage = isFailureLike && endedOnLoginPage(page);
 
+  try {
   if (isFailureLike) {
     const diagnostics = failureDiagnosticsByTest.get(testInfo) ?? {
       consoleLines: [],
@@ -547,9 +593,31 @@ test.afterEach(async ({}, testInfo) => {
   failureDiagnosticsByTest.delete(testInfo);
   testTimingByTest.delete(testInfo);
 
-  if (testInfo.status === "passed") {
-    recordConsecutiveFailSkipPass();
-  } else if (testInfo.status !== "skipped" && !playwrightWillRetry(testInfo)) {
-    recordConsecutiveFailSkipFinalFailure();
+    if (testInfo.status === "passed") {
+      recordConsecutiveFailSkipPass();
+    } else if (testInfo.status !== "skipped" && !playwrightWillRetry(testInfo)) {
+      recordConsecutiveFailSkipFinalFailure();
+    }
+
+    if (
+      !attemptWillRetry(testInfo) &&
+      testInfo.status !== "skipped" &&
+      testInfo.status !== "interrupted"
+    ) {
+      if (testInfo.status !== "passed" && onLoginPage) {
+        const { streak, tripped } = recordLoginRedirectFinalFailure();
+        console.log(
+          `[login-redirect] ${streak}/5 tests ended on the login page${tripped ? " — skipping the rest" : ""}`
+        );
+      } else if (
+        testInfo.status === "passed" ||
+        testInfo.status === "failed" ||
+        testInfo.status === "timedOut"
+      ) {
+        clearLoginRedirectCheck();
+      }
+    }
+  } finally {
+    releaseLoginRedirectTurn();
   }
 });
