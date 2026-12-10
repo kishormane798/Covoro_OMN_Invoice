@@ -36,7 +36,7 @@ function submittedTransactionTypePhrase(
 }
 
 test.describe(`Submit invoice multi-item (${TEMPLATE})`, () => {
-  test.describe.configure({ mode: "parallel", retries: 0 });
+  test.describe.configure({ mode: "parallel" });
 
   for (const tc of multiItemInvoiceCases) {
     const invoiceTypeCode = tc.rows[0]?.["Invoice Type Code"] ?? "";
@@ -60,7 +60,7 @@ test.describe(`Submit invoice multi-item (${TEMPLATE})`, () => {
 });
 
 test.describe(`Submit invoice transaction combinations, multiple lines (${TEMPLATE})`, () => {
-  test.describe.configure({ mode: "parallel", retries: 0 });
+  test.describe.configure({ mode: "parallel" });
 
   for (const tc of combinationMultiItemSubmitCases) {
     const first = tc.rows[0] ?? {};
