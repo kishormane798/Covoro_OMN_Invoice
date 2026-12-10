@@ -11,6 +11,30 @@ import {
   SUBMIT_MULTI_ITEM_TEST_TIMEOUT_MS as SUBMIT_INVOICE_TEST_TIMEOUT_MS,
 } from "../Helpers/excel/submitInvoiceSpecSupport";
 
+/** Every transaction type on the submitted lines, in first-seen order. */
+function submittedTransactionTypePhrase(
+  rows: Array<Record<string, string>>
+): string {
+  const labels: string[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    for (const label of splitOmanTxnMasterLabels(
+      row["Invoice Transaction Type Code"] ?? ""
+    )) {
+      if (seen.has(label)) continue;
+      seen.add(label);
+      labels.push(label);
+    }
+  }
+  if (labels.length === 0) return "transaction type";
+  if (labels.length === 1) return `transaction type ${labels[0]}`;
+  if (labels.length === 2) {
+    return `transaction types ${labels[0]} and ${labels[1]}`;
+  }
+  const head = labels.slice(0, -1).join(", ");
+  return `transaction types ${head}, and ${labels[labels.length - 1]}`;
+}
+
 test.describe(`Submit invoice multi-item (${TEMPLATE})`, () => {
   test.describe.configure({ mode: "parallel", retries: 0 });
 
@@ -26,7 +50,7 @@ test.describe(`Submit invoice multi-item (${TEMPLATE})`, () => {
     }
     const first = tc.rows[0] ?? {};
     test(
-      `Given invoice type ${first["Invoice Type Code"] ?? ""} and transaction type ${first["Invoice Transaction Type Code"] ?? ""} (OMR, 4 lines) — When the invoice is uploaded — Then the invoice should be delivered.`,
+      `Given invoice type ${first["Invoice Type Code"] ?? ""} and ${submittedTransactionTypePhrase(tc.rows)} (OMR, 4 lines) — When the invoice is uploaded — Then the invoice should be delivered.`,
       async ({ page }) => {
         test.setTimeout(SUBMIT_INVOICE_TEST_TIMEOUT_MS);
         await runSubmitInvoiceMultiItemCase(page, tc.rows);
@@ -40,11 +64,8 @@ test.describe(`Submit invoice transaction combinations, multiple lines (${TEMPLA
 
   for (const tc of combinationMultiItemSubmitCases) {
     const first = tc.rows[0] ?? {};
-    const transactionLabel = splitOmanTxnMasterLabels(
-      first["Invoice Transaction Type Code"] ?? ""
-    ).join(" and ");
     test(
-      `Given invoice type ${first["Invoice Type Code"] ?? ""} and transaction type ${transactionLabel} (OMR, ${tc.rows.length} lines) — When the invoice is uploaded — Then the invoice should be delivered.`,
+      `Given invoice type ${first["Invoice Type Code"] ?? ""} and ${submittedTransactionTypePhrase(tc.rows)} (OMR, ${tc.rows.length} lines) — When the invoice is uploaded — Then the invoice should be delivered.`,
       async ({ page }) => {
         test.setTimeout(SUBMIT_INVOICE_TEST_TIMEOUT_MS);
         await runSubmitInvoiceMultiItemCase(page, tc.rows);
