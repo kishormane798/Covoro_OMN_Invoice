@@ -4,7 +4,8 @@
 # WAVE=true: cron / scheduled_wave —
 # Covoro field → Covoro formula → Covoro conditional → Covoro multi-transaction selection → Covoro submit multi-item multi-transaction.
 # Only that Covoro sequence is on the schedule. Other suites stay on their manual family.
-# Full submit and UI submit are one job each and do not chain. submit / ui submit 2 transaction … 7 transaction are manual and do not chain.
+# Full submit and UI submit are one job each and do not chain.
+# Two manual cycles: submit 2 transaction → 3 → 4 → 5 → 6 → 7, and the same sequence for ui submit. They do not cross.
 # Otherwise: family pair only (Create/Edit/Covoro/Simplified/Copy pair).
 # Covoro conditional continues to multi-transaction selection, then Covoro submit multi-item multi-transaction.
 # Unknown → empty next.
@@ -37,6 +38,16 @@ family_next() {
     simplified_field) echo "simplified_formula" ;;
     simplified_formula) echo "simplified_conditional" ;;
     covoro_ui_copy) echo "covoro_ui_conditional_copy" ;;
+    "submit 2 transaction") echo "submit 3 transaction" ;;
+    "submit 3 transaction") echo "submit 4 transaction" ;;
+    "submit 4 transaction") echo "submit 5 transaction" ;;
+    "submit 5 transaction") echo "submit 6 transaction" ;;
+    "submit 6 transaction") echo "submit 7 transaction" ;;
+    "ui submit 2 transaction") echo "ui submit 3 transaction" ;;
+    "ui submit 3 transaction") echo "ui submit 4 transaction" ;;
+    "ui submit 4 transaction") echo "ui submit 5 transaction" ;;
+    "ui submit 5 transaction") echo "ui submit 6 transaction" ;;
+    "ui submit 6 transaction") echo "ui submit 7 transaction" ;;
     *) echo "" ;;
   esac
 }

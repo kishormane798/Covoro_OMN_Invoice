@@ -61,6 +61,20 @@ expect "ui submit multi" false "" false
 expect "ui submit multi 1" false "" false
 expect "ui submit multi 2" false "" false
 expect "ui submit multi 1" true "" false
+expect "submit 2 transaction" false "submit 3 transaction" false
+expect "submit 3 transaction" false "submit 4 transaction" false
+expect "submit 4 transaction" false "submit 5 transaction" false
+expect "submit 5 transaction" false "submit 6 transaction" false
+expect "submit 6 transaction" false "submit 7 transaction" false
+expect "submit 7 transaction" false "" false
+expect "submit 2 transaction" true "submit 3 transaction" false
+expect "ui submit 2 transaction" false "ui submit 3 transaction" false
+expect "ui submit 3 transaction" false "ui submit 4 transaction" false
+expect "ui submit 4 transaction" false "ui submit 5 transaction" false
+expect "ui submit 5 transaction" false "ui submit 6 transaction" false
+expect "ui submit 6 transaction" false "ui submit 7 transaction" false
+expect "ui submit 7 transaction" false "" false
+expect "ui submit 2 transaction" true "ui submit 3 transaction" false
 expect covoro_submit_multi true "" false
 expect unknown_suite true "" false
 

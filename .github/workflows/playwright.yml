@@ -1,6 +1,6 @@
 # Cron 05:00 IST Mon–Fri: Covoro field → Covoro formula → Covoro conditional → Covoro multi-transaction selection → Covoro submit multi-item multi-transaction.
 # Only that Covoro sequence runs on the schedule. Simplified, UI, Sanity, and other submit specs stay manual.
-# Submit and UI submit stay full jobs. submit/ui submit 2 transaction … 7 transaction are extra manual choices (one spec each, tests/SubmitMultiTransaction) and do not chain.
+# Submit and UI submit stay full jobs. submit 2 transaction continues 3 → 4 → 5 → 6 → 7. ui submit 2 transaction does the same on its own cycle. The two cycles do not cross.
 # Manual Run: Create → Conditional Create; Edit → Conditional Edit; Covoro field → formula → conditional → multi-transaction selection → submit multi-item multi-transaction
 # (same for Simplified Excel). Copy without scheduled_wave stops after Conditional Copy.
 # Email digest (pass / fail / skip / flaky) → repo Variable EMAIL_RECIPIENTS_BASE (comma-separated).
