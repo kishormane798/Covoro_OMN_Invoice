@@ -1,6 +1,6 @@
 # Cron 05:00 IST Mon–Fri: Covoro field → Covoro formula → Covoro conditional → Covoro multi-transaction selection → Covoro submit multi-item multi-transaction.
 # Only that Covoro sequence runs on the schedule. Simplified, UI, Sanity, and other submit specs stay manual.
-# Submit is manual and one job: submit, ui submit, ui submit multi. Not split into submit 1, submit 2, …
+# Submit and UI submit stay full jobs. submit/ui submit 2 transaction … 7 transaction are extra manual choices (one spec each, tests/SubmitMultiTransaction) and do not chain.
 # Manual Run: Create → Conditional Create; Edit → Conditional Edit; Covoro field → formula → conditional → multi-transaction selection → submit multi-item multi-transaction
 # (same for Simplified Excel). Copy without scheduled_wave stops after Conditional Copy.
 # Email digest (pass / fail / skip / flaky) → repo Variable EMAIL_RECIPIENTS_BASE (comma-separated).
@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: "Automation suite to run. Submit, UI submit, and UI submit multi each run the full suite as one job (not split)."
+        description: "Automation suite to run. submit and ui submit run the full specs. submit/ui submit 2 transaction through 7 transaction each run only that transaction-type count."
         required: true
         default: "covoro_ui_copy"
         type: choice
@@ -31,7 +31,19 @@ on:
           - covoro_multi_txn
           - covoro_submit_multi_txn
           - submit
+          - submit 2 transaction
+          - submit 3 transaction
+          - submit 4 transaction
+          - submit 5 transaction
+          - submit 6 transaction
+          - submit 7 transaction
           - ui submit
+          - ui submit 2 transaction
+          - ui submit 3 transaction
+          - ui submit 4 transaction
+          - ui submit 5 transaction
+          - ui submit 6 transaction
+          - ui submit 7 transaction
           - ui submit multi
           - covoro_ui_attachment
           - covoro_submit_multi
@@ -58,6 +70,12 @@ run-name: >-
       || github.event.inputs.suite == 'submit' && 'Covoro submit'
       || github.event.inputs.suite == 'ui submit multi' && 'UI submit multi'
       || github.event.inputs.suite == 'ui submit' && 'UI submit'
+      || github.event.inputs.suite == 'ui submit 2 transaction' && 'UI submit 2 transaction'
+      || github.event.inputs.suite == 'ui submit 3 transaction' && 'UI submit 3 transaction'
+      || github.event.inputs.suite == 'ui submit 4 transaction' && 'UI submit 4 transaction'
+      || github.event.inputs.suite == 'ui submit 5 transaction' && 'UI submit 5 transaction'
+      || github.event.inputs.suite == 'ui submit 6 transaction' && 'UI submit 6 transaction'
+      || github.event.inputs.suite == 'ui submit 7 transaction' && 'UI submit 7 transaction'
       || startsWith(github.event.inputs.suite, 'submit ') && format('Covoro {0}', github.event.inputs.suite)
       || startsWith(github.event.inputs.suite, 'ui submit ') && format('UI {0}', github.event.inputs.suite)
       || github.event.inputs.suite == 'covoro_submit_multi' && 'Covoro submit multi-item'
@@ -296,8 +314,14 @@ jobs:
             covoro_conditional) LABEL="Covoro conditional validation" ;;
             covoro_multi_txn) LABEL="Covoro multi-transaction selection" ;;
             covoro_submit_multi_txn) LABEL="Covoro submit multi-item multi-transaction" ;;
+            submit\ [2-7]\ transaction)
+              LABEL="Covoro ${MODE}"
+              ;;
             submit|covoro_submit_single|submit\ [1-9]*)
               LABEL="Covoro submit"
+              ;;
+            ui\ submit\ [2-7]\ transaction)
+              LABEL="UI ${MODE#ui }"
               ;;
             ui\ submit\ multi|ui\ submit\ multi\ [12])
               LABEL="UI submit multi"

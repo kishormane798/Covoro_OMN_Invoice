@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Resolve which spec CI should run.
-# Submit (Covoro single, UI single, UI multi-item) is one job — not split into groups.
+# Submit (Covoro single, UI single, UI multi-item) is one job.
+# submit / ui submit 2 transaction … 7 transaction map to tests/SubmitMultiTransaction and must be matched before the submit wildcards.
 # Every suite is one job (shard 1/1).
 # UI suites run the full spec (no OMN_UI_SPEC_PART split). Legacy *_1 / *_2 names still map to the same spec.
 # Usage: ci_playwright_shard_plan.sh <mode> [ignored_shard_filter]
@@ -30,8 +31,19 @@ case "$MODE" in
   covoro_submit_multi_txn)
     SPEC="tests/OMN_SubmitInvoice_MultiItem_CovoroTemplate_Test.spec.ts"
     ;;
+  submit\ [2-7]\ transaction)
+    TXN_COUNT="${MODE#submit }"
+    TXN_COUNT="${TXN_COUNT% transaction}"
+    SPEC="tests/SubmitMultiTransaction/OMN_SubmitInvoice_${TXN_COUNT}Transaction_CovoroTemplate_Test.spec.ts"
+    ;;
   covoro_submit_single|submit|submit\ [1-9]*)
     SPEC="tests/OMN_SubmitInvoice_CovoroTemplate_Test.spec.ts"
+    ;;
+  ui\ submit\ [2-7]\ transaction)
+    TXN_COUNT="${MODE#ui submit }"
+    TXN_COUNT="${TXN_COUNT% transaction}"
+    SPEC="tests/SubmitMultiTransaction/OMN_UISubmitInvoice_${TXN_COUNT}Transaction_Test.spec.ts"
+    PROJECT="chromium-ui"
     ;;
   ui\ submit\ multi|ui\ submit\ multi\ [12])
     SPEC="tests/OMAN_UI_SPEC/OMN_UISubmitInvoice_MultiItem_Test.spec.ts"
