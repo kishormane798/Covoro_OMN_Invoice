@@ -1,6 +1,9 @@
 /**
  * Create Invoice on the form from Excel submit rows, then dashboard Submit → delivered.
  * Same multi-item rows as `runSubmitInvoiceMultiItemCase`; no Excel upload.
+ *
+ * Invoicing period on the form is the issue date (today) through 31 December of that year.
+ * Excel rows keep their own period values.
  */
 import { expect, type Page } from "@playwright/test";
 import { OMN_UIInvoiceManualPage } from "../../pageObjects/OMN_UIInvoiceManualPage";
@@ -190,6 +193,33 @@ function todayIso(): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
+function isInvoicingPeriodInput(inputId: string, alts: readonly string[]): boolean {
+  return inputIdsOf(inputId, alts).some((id) => id === "invStartDate" || id === "invEndDate");
+}
+
+/**
+ * Create Invoice submit UI — period start is today (the issue date just written).
+ * Period end is 31 December of that same year.
+ * 8 Dec 2026 → 2026-12-08 .. 2026-12-31. 15 Jan 2027 → 2027-01-15 .. 2027-12-31.
+ * Both Excel period cells empty → leave the controls alone.
+ */
+async function applyUiSubmitInvoicingPeriod(
+  invoice: OMN_UIInvoiceManualPage,
+  row: Record<string, string>
+): Promise<void> {
+  const startExcel = rowValue(row, "Invoicing Period Start Date");
+  const endExcel = rowValue(row, "Invoicing Period End Date");
+  if (startExcel === "" && endExcel === "") return;
+
+  const enabled = await waitUntilInputEnabled(invoice, "document", "invStartDate", []);
+  if (!enabled) return;
+
+  const start = todayIso();
+  const end = `${start.slice(0, 4)}-12-31`;
+  await invoice.fillDate("document", "invStartDate", start);
+  await invoice.fillDate("document", "invEndDate", end);
+}
+
 function fieldsFor(section: OmnUiSection): UiSubmitField[] {
   return UI_SUBMIT_FIELDS.filter(
     (field) =>
@@ -372,6 +402,7 @@ async function fillMappedField(
 ): Promise<void> {
   const value = rowValue(row, field.field);
   if (!value) return;
+  if (isInvoicingPeriodInput(field.inputId, field.altInputIds ?? [])) return;
   const serviceAccounting = serviceAccountingTarget(field);
   const inputId = serviceAccounting?.inputId ?? field.inputId;
   const alts = serviceAccounting?.alts ?? [...(field.altInputIds ?? [])];
@@ -529,6 +560,7 @@ async function fillDocumentSection(
   }
 
   await fillSectionFromRow(invoice, "document", row);
+  await applyUiSubmitInvoicingPeriod(invoice, row);
   await saveSection(invoice, "document");
 }
 
