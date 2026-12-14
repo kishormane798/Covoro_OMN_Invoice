@@ -1,5 +1,9 @@
 import { test } from "../../Src/baseTest";
-import { combinationSingleItemSubmitCases } from "../../testData/FieldValidations/SubmitInvoiceMultiItem";
+import {
+  combinationSingleItemSubmitCasesForTransactionCount,
+  combinationSingleItemSubmitCasesPart,
+  SUBMIT_2_TRANSACTION_PART_SIZE,
+} from "../../testData/FieldValidations/SubmitInvoiceMultiItem";
 import { splitOmanTxnMasterLabels } from "../../testData/FieldValidations/ConditionalValidation";
 import { runSubmitInvoiceCase } from "../../Helpers/excel/submitInvoiceCaseHelper";
 import {
@@ -8,16 +12,32 @@ import {
 } from "../../Helpers/excel/submitInvoiceSpecSupport";
 
 const TRANSACTION_TYPE_COUNT = 2;
+const PART = 1;
+const partCases = combinationSingleItemSubmitCasesPart(
+  TRANSACTION_TYPE_COUNT,
+  PART
+);
+const total = combinationSingleItemSubmitCasesForTransactionCount(
+  TRANSACTION_TYPE_COUNT
+).length;
+const partCount = Math.ceil(total / SUBMIT_2_TRANSACTION_PART_SIZE);
+const rangeStart = (PART - 1) * SUBMIT_2_TRANSACTION_PART_SIZE + 1;
+const rangeEnd = rangeStart + partCases.length - 1;
 
-test.describe(`Submit invoice with ${TRANSACTION_TYPE_COUNT} transaction types, one line (${TEMPLATE})`, () => {
+if (partCases.length === 0) {
+  throw new Error(
+    `2-transaction submit part ${PART} has no cases (${total} total).`
+  );
+}
+
+test.describe(`Submit invoice with ${TRANSACTION_TYPE_COUNT} transaction types, one line (${TEMPLATE}) — part ${PART} of ${partCount} (cases ${rangeStart}–${rangeEnd})`, () => {
   test.describe.configure({ mode: "parallel", retries: 0 });
 
-  for (const tc of combinationSingleItemSubmitCases) {
+  for (const tc of partCases) {
     const row = tc.rows[0] ?? {};
     const labels = splitOmanTxnMasterLabels(
       row["Invoice Transaction Type Code"] ?? ""
     );
-    if (labels.length !== TRANSACTION_TYPE_COUNT) continue;
     const transactionLabel = labels.join(" and ");
     const taxRate = String(row["Tax Rate"] ?? "").trim();
     const taxLabel = taxRate

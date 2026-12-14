@@ -61,20 +61,30 @@ expect "ui submit multi" false "" false
 expect "ui submit multi 1" false "" false
 expect "ui submit multi 2" false "" false
 expect "ui submit multi 1" true "" false
-expect "submit 2 transaction" false "submit 3 transaction" false
-expect "submit 3 transaction" false "submit 4 transaction" false
-expect "submit 4 transaction" false "submit 5 transaction" false
-expect "submit 5 transaction" false "submit 6 transaction" false
-expect "submit 6 transaction" false "submit 7 transaction" false
+expect "submit 2 transaction" false "submit 2 transaction part 2" false
+expect "submit 2 transaction part 2" false "submit 2 transaction part 3" false
+expect "submit 2 transaction part 3" false "submit 2 transaction part 4" false
+expect "submit 2 transaction part 4" false "submit 2 transaction part 5" false
+expect "submit 2 transaction part 5" false "submit 2 transaction part 6" false
+expect "submit 2 transaction part 6" false "submit 7 transaction" false
+expect "submit 3 transaction" false "" false
+expect "submit 4 transaction" false "" false
+expect "submit 5 transaction" false "" false
+expect "submit 6 transaction" false "" false
 expect "submit 7 transaction" false "" false
-expect "submit 2 transaction" true "submit 3 transaction" false
-expect "ui submit 2 transaction" false "ui submit 3 transaction" false
-expect "ui submit 3 transaction" false "ui submit 4 transaction" false
-expect "ui submit 4 transaction" false "ui submit 5 transaction" false
-expect "ui submit 5 transaction" false "ui submit 6 transaction" false
-expect "ui submit 6 transaction" false "ui submit 7 transaction" false
+expect "submit 2 transaction" true "submit 2 transaction part 2" false
+expect "ui submit 2 transaction" false "ui submit 2 transaction part 2" false
+expect "ui submit 2 transaction part 2" false "ui submit 2 transaction part 3" false
+expect "ui submit 2 transaction part 3" false "ui submit 2 transaction part 4" false
+expect "ui submit 2 transaction part 4" false "ui submit 2 transaction part 5" false
+expect "ui submit 2 transaction part 5" false "ui submit 2 transaction part 6" false
+expect "ui submit 2 transaction part 6" false "ui submit 7 transaction" false
+expect "ui submit 3 transaction" false "" false
+expect "ui submit 4 transaction" false "" false
+expect "ui submit 5 transaction" false "" false
+expect "ui submit 6 transaction" false "" false
 expect "ui submit 7 transaction" false "" false
-expect "ui submit 2 transaction" true "ui submit 3 transaction" false
+expect "ui submit 2 transaction" true "ui submit 2 transaction part 2" false
 expect covoro_submit_multi true "" false
 expect unknown_suite true "" false
 

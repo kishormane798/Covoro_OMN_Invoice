@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Resolve which spec CI should run.
 # Submit (Covoro single, UI single, UI multi-item) is one job.
-# submit / ui submit 2 transaction … 7 transaction map to tests/SubmitMultiTransaction and must be matched before the submit wildcards.
+# submit / ui submit 2 transaction (parts of 300) and 7 transaction map to tests/SubmitMultiTransaction and must be matched before the submit wildcards.
+# Transaction counts 3, 4, 5, and 6 stay off the GitHub dropdown. Their specs still resolve if a mode is passed.
 # Every suite is one job (shard 1/1).
 # UI suites run the full spec (no OMN_UI_SPEC_PART split). Legacy *_1 / *_2 names still map to the same spec.
 # Usage: ci_playwright_shard_plan.sh <mode> [ignored_shard_filter]
@@ -31,7 +32,25 @@ case "$MODE" in
   covoro_submit_multi_txn)
     SPEC="tests/OMN_SubmitInvoice_MultiItem_CovoroTemplate_Test.spec.ts"
     ;;
-  submit\ [2-7]\ transaction)
+  submit\ 2\ transaction)
+    SPEC="tests/SubmitMultiTransaction/OMN_SubmitInvoice_2Transaction_Part1_CovoroTemplate_Test.spec.ts"
+    ;;
+  submit\ 2\ transaction\ part\ 2)
+    SPEC="tests/SubmitMultiTransaction/OMN_SubmitInvoice_2Transaction_Part2_CovoroTemplate_Test.spec.ts"
+    ;;
+  submit\ 2\ transaction\ part\ 3)
+    SPEC="tests/SubmitMultiTransaction/OMN_SubmitInvoice_2Transaction_Part3_CovoroTemplate_Test.spec.ts"
+    ;;
+  submit\ 2\ transaction\ part\ 4)
+    SPEC="tests/SubmitMultiTransaction/OMN_SubmitInvoice_2Transaction_Part4_CovoroTemplate_Test.spec.ts"
+    ;;
+  submit\ 2\ transaction\ part\ 5)
+    SPEC="tests/SubmitMultiTransaction/OMN_SubmitInvoice_2Transaction_Part5_CovoroTemplate_Test.spec.ts"
+    ;;
+  submit\ 2\ transaction\ part\ 6)
+    SPEC="tests/SubmitMultiTransaction/OMN_SubmitInvoice_2Transaction_Part6_CovoroTemplate_Test.spec.ts"
+    ;;
+  submit\ [3-7]\ transaction)
     TXN_COUNT="${MODE#submit }"
     TXN_COUNT="${TXN_COUNT% transaction}"
     SPEC="tests/SubmitMultiTransaction/OMN_SubmitInvoice_${TXN_COUNT}Transaction_CovoroTemplate_Test.spec.ts"
@@ -39,7 +58,31 @@ case "$MODE" in
   covoro_submit_single|submit|submit\ [1-9]*)
     SPEC="tests/OMN_SubmitInvoice_CovoroTemplate_Test.spec.ts"
     ;;
-  ui\ submit\ [2-7]\ transaction)
+  ui\ submit\ 2\ transaction)
+    SPEC="tests/SubmitMultiTransaction/OMN_UISubmitInvoice_2Transaction_Part1_Test.spec.ts"
+    PROJECT="chromium-ui"
+    ;;
+  ui\ submit\ 2\ transaction\ part\ 2)
+    SPEC="tests/SubmitMultiTransaction/OMN_UISubmitInvoice_2Transaction_Part2_Test.spec.ts"
+    PROJECT="chromium-ui"
+    ;;
+  ui\ submit\ 2\ transaction\ part\ 3)
+    SPEC="tests/SubmitMultiTransaction/OMN_UISubmitInvoice_2Transaction_Part3_Test.spec.ts"
+    PROJECT="chromium-ui"
+    ;;
+  ui\ submit\ 2\ transaction\ part\ 4)
+    SPEC="tests/SubmitMultiTransaction/OMN_UISubmitInvoice_2Transaction_Part4_Test.spec.ts"
+    PROJECT="chromium-ui"
+    ;;
+  ui\ submit\ 2\ transaction\ part\ 5)
+    SPEC="tests/SubmitMultiTransaction/OMN_UISubmitInvoice_2Transaction_Part5_Test.spec.ts"
+    PROJECT="chromium-ui"
+    ;;
+  ui\ submit\ 2\ transaction\ part\ 6)
+    SPEC="tests/SubmitMultiTransaction/OMN_UISubmitInvoice_2Transaction_Part6_Test.spec.ts"
+    PROJECT="chromium-ui"
+    ;;
+  ui\ submit\ [3-7]\ transaction)
     TXN_COUNT="${MODE#ui submit }"
     TXN_COUNT="${TXN_COUNT% transaction}"
     SPEC="tests/SubmitMultiTransaction/OMN_UISubmitInvoice_${TXN_COUNT}Transaction_Test.spec.ts"

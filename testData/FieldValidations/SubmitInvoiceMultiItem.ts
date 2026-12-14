@@ -577,6 +577,35 @@ export function buildCombinationMultiItemSubmitCases(): MultiItemSubmitInvoiceCa
 export const combinationSingleItemSubmitCases: MultiItemSubmitInvoiceCase[] =
   buildCombinationSingleItemSubmitCases();
 
+/** Excel and UI 2-transaction specs each run this many cases. The last part is shorter. */
+export const SUBMIT_2_TRANSACTION_PART_SIZE = 300;
+
+export function combinationSingleItemSubmitCasesForTransactionCount(
+  transactionTypeCount: number
+): MultiItemSubmitInvoiceCase[] {
+  return combinationSingleItemSubmitCases.filter((tc) => {
+    const row = tc.rows[0] ?? {};
+    return (
+      FV.splitOmanTxnMasterLabels(
+        String(row["Invoice Transaction Type Code"] ?? "")
+      ).length === transactionTypeCount
+    );
+  });
+}
+
+/** 1-based part of the single-line submit list for one transaction-type count. */
+export function combinationSingleItemSubmitCasesPart(
+  transactionTypeCount: number,
+  part: number,
+  partSize = SUBMIT_2_TRANSACTION_PART_SIZE
+): MultiItemSubmitInvoiceCase[] {
+  const all = combinationSingleItemSubmitCasesForTransactionCount(
+    transactionTypeCount
+  );
+  const start = (part - 1) * partSize;
+  return all.slice(start, start + partSize);
+}
+
 export const combinationMultiItemSubmitCases: MultiItemSubmitInvoiceCase[] =
   buildCombinationMultiItemSubmitCases();
 
