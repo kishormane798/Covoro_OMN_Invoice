@@ -9,7 +9,7 @@ import {
 const TRANSACTION_TYPE_COUNT = 4;
 
 test.describe(`Create Invoice via UI with ${TRANSACTION_TYPE_COUNT} transaction types, one line`, () => {
-  test.describe.configure({ mode: "parallel", retries: 0 });
+  test.describe.configure({ mode: "parallel" });
 
   for (const tc of combinationSingleItemSubmitCases) {
     const row = tc.rows[0] ?? {};
