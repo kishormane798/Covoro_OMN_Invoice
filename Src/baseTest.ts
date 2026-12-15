@@ -112,6 +112,8 @@ const INDIA_TZ = 'Asia/Kolkata';
 
 const failureDiagnosticsByTest = new WeakMap<import('@playwright/test').TestInfo, FailureDiagnostics>();
 const testTimingByTest = new WeakMap<import('@playwright/test').TestInfo, TestTiming>();
+/** Set only after this test has opened a page. afterEach reads it and must not request `page` itself. */
+const pageByTest = new WeakMap<TestInfo, Page>();
 const MAX_CONSOLE_LINES = 400;
 const MAX_API_LINES = 800;
 const MAX_RESPONSE_BODY_CHARS = 1_200;
@@ -333,9 +335,11 @@ export const test = base.extend<UaeTestFixtures, UaeWorkerFixtures>({
     // openDashboard / uploadHelper; a fixture goto was ~1 min of Before Hooks
     // and was discarded by dashboard blank-recovery anyway. Session is injected
     // via context addInitScript on the first real navigation.
+    pageByTest.set(testInfo, page);
     try {
       await use(page);
     } finally {
+      pageByTest.delete(testInfo);
       ctx.off("requestfailed", onRequestFailed);
       page.off("console", onConsole);
       ctx.off("response", onResponse);
@@ -423,9 +427,11 @@ export const test = base.extend<UaeTestFixtures, UaeWorkerFixtures>({
     page.on("console", onConsole);
     context.on("response", onResponse);
 
+    pageByTest.set(testInfo, page);
     try {
       await use(page);
     } finally {
+      pageByTest.delete(testInfo);
       context.off("requestfailed", onRequestFailed);
       page.off("console", onConsole);
       context.off("response", onResponse);
@@ -526,10 +532,14 @@ test.beforeEach(async ({}, testInfo) => {
 });
 
 
-test.afterEach(async ({ page }, testInfo) => {
+test.afterEach(async ({}, testInfo) => {
+  // A site-unavailable skip happens before any browser context. Requesting `page` here
+  // would load storageState.json, which global setup deletes when login times out,
+  // and that ENOENT overwrites the skip with a failure.
+  const page = pageByTest.get(testInfo);
   const testEndedMs = Date.now();
   const isFailureLike = testInfo.status !== 'passed' && testInfo.status !== 'skipped';
-  const onLoginPage = isFailureLike && endedOnLoginPage(page);
+  const onLoginPage = Boolean(isFailureLike && page && endedOnLoginPage(page));
 
   try {
   if (isFailureLike) {

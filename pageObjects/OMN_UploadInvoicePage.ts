@@ -1,8 +1,10 @@
 /**
  * Upload invoice dialog: open modal, attach file, wait for completed/error UI, download error .xlsx.
  *
- * `waitForStatus` / `waitForAnyStatus` poll and optionally click refresh. Error download races the
- * file API response with Playwright's `download` event (`downloadErrorFileViaClick`).
+ * `waitForStatus` / `waitForAnyStatus` click the upload refresh icon every 1.5 seconds,
+ * and reload the upload page every 2 minutes.
+ * Error download races the file API response with Playwright's `download` event
+ * (`downloadErrorFileViaClick`).
  */
 
 import { Page, expect } from '@playwright/test';
@@ -19,10 +21,10 @@ const SELECTORS = {
     uploadButton: '#upload-invoice-btn',
     fileInput: '#file-input',
     uploadTitle: '.upload-title',
-    refreshIcon: '.refresh-icon',
     uploadContent: '.content',
     completedStatus: '.content span.completed, .content span.success',
     errorStatus: '.content span.error, .content span.failed',
+    refreshIcon: 'span.refresh-icon.icon-hover-effect',
     downloadErrorIcon: '#download-error-file',
     currentSelection: '.current-selection',
     changeMappingButton: '.change-mapping-btn button',
@@ -32,8 +34,12 @@ const SELECTORS = {
 } as const;
 
 const DOWNLOAD_RESPONSE_TIMEOUT_MS = 30000;
-const DEFAULT_UPLOAD_STATUS_TIMEOUT_MS = 20 * 60 * 1000;
-const UPLOAD_REFRESH_CLICK_TIMEOUT_MS = 1500;
+const DEFAULT_UPLOAD_STATUS_TIMEOUT_MS = 5 * 60 * 1000;
+const UPLOAD_STATUS_POLL_MS = 500;
+/** Click the upload-history refresh icon while the row is still pending. */
+const UPLOAD_STATUS_REFRESH_CLICK_MS = 1500;
+/** Look for completed/error, then reload the upload page and look again. */
+const UPLOAD_STATUS_PAGE_REFRESH_MS = 2 * 60 * 1000;
 const UPLOAD_STATUS_TIMEOUT_MS = (() => {
     const raw = process.env.UPLOAD_STATUS_TIMEOUT_MS?.trim();
     if (!raw) {
@@ -46,6 +52,9 @@ const UPLOAD_STATUS_TIMEOUT_MS = (() => {
 })();
 
 export class UploadInvoicePage {
+
+    /** Exact status text from the last completed/error poll. */
+    private lastStatusLabel = '';
 
     private page: Page;
 
@@ -60,12 +69,6 @@ export class UploadInvoicePage {
 
     private uploadTitle = () =>
         this.page.locator(SELECTORS.uploadTitle).filter({ hasText: /Upload Excel File/i }).first();
-
-    private refreshIcon = () => this.page.locator(SELECTORS.refreshIcon);
-
-    /** Refresh beside upload row status — prefer scoped so we never hit another `.refresh-icon` on the page. */
-    private uploadRowRefreshIcon = () =>
-        this.page.locator(SELECTORS.uploadContent).locator(SELECTORS.refreshIcon).first();
 
     private completedStatus = () => this.page.locator(SELECTORS.completedStatus).first();
 
@@ -216,6 +219,15 @@ export class UploadInvoicePage {
         }
     }
 
+    /** Upload screen is already open. `#upload-invoice-btn` is only on the dashboard. */
+    private isOnUploadInvoicePage(): boolean {
+        try {
+            return new URL(this.page.url()).pathname.toLowerCase().includes('upload-einvoice');
+        } catch {
+            return this.page.url().toLowerCase().includes('upload-einvoice');
+        }
+    }
+
     private async hasUploadMappingModal(): Promise<boolean> {
         return (await this.saveOrNextButton().count()) > 0;
     }
@@ -332,67 +344,42 @@ export class UploadInvoicePage {
         await this.assertUploadTemplateSelection(currentSelectionBlock, expectedLabel);
     }
 
-    /**
-     * Clicks the upload-row refresh control. MUI overlays / layout sometimes intercept normal clicks; we fall back to
-     * `force` click only (no DOM `evaluate` — detached nodes can hang).
-     */
-    private async tryClickUploadRowRefresh(): Promise<void> {
-        if (this.page.isClosed()) {
-            return;
-        }
-        const scoped = this.uploadRowRefreshIcon();
-        const fallback = this.refreshIcon().first();
-        const icon = (await scoped.count()) > 0 ? scoped : fallback;
-        if ((await icon.count()) === 0) {
-            return;
-        }
-        if (!(await icon.isVisible().catch(() => false))) {
-            return;
-        }
-        try {
-            await icon.click({ timeout: UPLOAD_REFRESH_CLICK_TIMEOUT_MS });
-            return;
-        } catch {
-            if (this.page.isClosed()) {
-                return;
-            }
-        }
-        try {
-            await icon.click({ force: true, timeout: UPLOAD_REFRESH_CLICK_TIMEOUT_MS });
-            return;
-        } catch {
-            if (this.page.isClosed()) {
-                return;
-            }
-        }
-    }
 
     async openUploadDialog() {
-        const fileInputVisible =
-            (await this.fileInput().count().catch(() => 0)) > 0 &&
-            (await this.uploadTitle().isVisible().catch(() => false));
-        if (!fileInputVisible) {
-            const btn = this.uploadButton();
-            await waitForLocatorWithPageRefresh(this.page, btn, {
-                state: 'visible',
-                attemptTimeoutMs: 30_000,
-                afterRefreshTimeoutMs: 30_000,
-                maxRefreshes: 1,
-            });
-            await btn.scrollIntoViewIfNeeded().catch(() => {});
-            try {
-                await btn.click({ timeout: 15000 });
-            } catch {
-                await btn.click({ timeout: 15000, force: true });
-            }
+        if (await this.isUploadDialogReady()) {
+            await this.fileInput().waitFor({ state: 'attached' });
+            return;
+        }
+
+        if (this.isOnUploadInvoicePage()) {
+            await this.fileInput().waitFor({ state: 'attached', timeout: 30_000 });
+            return;
+        }
+
+        const btn = this.uploadButton();
+        await waitForLocatorWithPageRefresh(this.page, btn, {
+            state: 'visible',
+            attemptTimeoutMs: 30_000,
+            afterRefreshTimeoutMs: 30_000,
+            maxRefreshes: 1,
+            orLocators: [this.uploadTitle(), this.fileInput()],
+        });
+        if (await this.isUploadDialogReady() || this.isOnUploadInvoicePage()) {
+            await this.fileInput().waitFor({ state: 'attached', timeout: 30_000 });
+            return;
+        }
+        await btn.scrollIntoViewIfNeeded().catch(() => {});
+        try {
+            await btn.click({ timeout: 15000 });
+        } catch {
+            await btn.click({ timeout: 15000, force: true });
         }
         await this.fileInput().waitFor({ state: 'attached' });
     }
 
     /**
      * Ensures "Current Selection" matches the expected COVORO template mapping before upload.
-     * Re-reads the label after the wait loop and skips the wizard when mapping is already correct
-     * (label can stay "Not Selected" while `#template` holds the right value).
+     * "Not Selected" reloads the upload page once. If the label is still empty, Change Mapping runs.
      */
     async ensureExpectedTemplateMapping(mode: UploadTemplateUiMode): Promise<void> {
         const expectedLabel = labelForUploadTemplateMode(mode);
@@ -414,7 +401,7 @@ export class UploadInvoicePage {
         }
 
         await this.page.waitForTimeout(800);
-        const recheck = await this.readCurrentTemplateMapping(currentSelectionBlock);
+        let recheck = await this.readCurrentTemplateMapping(currentSelectionBlock);
         const preWizardTemplateValue = await this.readTemplateMappingInputValue();
         if (
             this.currentSelectionMatchesExpected(
@@ -431,11 +418,33 @@ export class UploadInvoicePage {
             return;
         }
 
-        if (
-            this.isNotSelectedPlaceholder(recheck.templateLabel, recheck.blockText) &&
-            this.isNotSelectedPlaceholder(resolved.templateLabel, resolved.blockText)
-        ) {
-            return;
+        if (this.isNotSelectedPlaceholder(recheck.templateLabel, recheck.blockText)) {
+            await this.reloadUploadPage();
+            await this.openUploadDialog();
+            const afterRefresh = await this.waitForResolvedTemplateSelection(
+                currentSelectionBlock,
+                expectedLabel,
+                12000
+            );
+            if (afterRefresh.matched) {
+                return;
+            }
+            recheck = await this.readCurrentTemplateMapping(currentSelectionBlock);
+            const templateAfterRefresh = await this.readTemplateMappingInputValue();
+            if (
+                this.currentSelectionMatchesExpected(
+                    recheck.templateLabel,
+                    recheck.blockText,
+                    expectedLabel
+                ) ||
+                this.currentSelectionMatchesExpected(
+                    templateAfterRefresh,
+                    templateAfterRefresh,
+                    expectedLabel
+                )
+            ) {
+                return;
+            }
         }
 
         const changeMapping = this.page
@@ -540,66 +549,190 @@ export class UploadInvoicePage {
         await this.fileInput().setInputFiles(filePath);
     }
 
-    async waitForStatus(status: 'completed' | 'error') {
-        const expectedStatusLocator =
-            status === 'completed'
-                ? this.completedStatus()
-                : this.errorStatus();
-        const oppositeStatus = status === 'completed' ? 'error' : 'completed';
-        const oppositeStatusLocator =
-            status === 'completed'
-                ? this.errorStatus()
-                : this.completedStatus();
+    private throwIfUploadPageClosed(): void {
+        if (this.page.isClosed()) {
+            throw new Error('Upload wait ended: page or browser was closed');
+        }
+    }
 
-        await expect.poll(async () => {
-            if (await expectedStatusLocator.count() > 0) {
-                return true;
+    private async reloadUploadPage(): Promise<void> {
+        this.throwIfUploadPageClosed();
+        await this.page.reload({ waitUntil: 'domcontentloaded', timeout: 90_000 });
+    }
+
+    private async pauseUploadStatusPoll(): Promise<void> {
+        try {
+            await this.page.waitForTimeout(UPLOAD_STATUS_POLL_MS);
+        } catch (error) {
+            this.throwIfUploadPageClosed();
+            throw error;
+        }
+    }
+
+    /** Upload-history reload control. Scoped to the upload list, not the dashboard. */
+    private uploadStatusRefreshIcon(fileLabel?: string) {
+        const inUploadList = this.page.locator(SELECTORS.refreshIcon);
+        const inContent = this.page
+            .locator(SELECTORS.uploadContent)
+            .locator(SELECTORS.refreshIcon);
+        if (!fileLabel) {
+            return inContent.or(inUploadList).first();
+        }
+        return this.uploadedFileRow(fileLabel)
+            .locator(SELECTORS.refreshIcon)
+            .or(inContent)
+            .or(inUploadList)
+            .first();
+    }
+
+    private async clickUploadStatusRefresh(fileLabel?: string): Promise<void> {
+        this.throwIfUploadPageClosed();
+        const icon = this.uploadStatusRefreshIcon(fileLabel);
+        const attached = (await icon.count()) > 0 && (await icon.isVisible().catch(() => false));
+        const ariaDisabled = attached ? await icon.getAttribute('aria-disabled').catch(() => null) : null;
+        const className = attached ? (await icon.getAttribute('class').catch(() => null)) ?? '' : '';
+        const disabled =
+            !attached ||
+            ariaDisabled === 'true' ||
+            /\bdisabled\b/i.test(className) ||
+            (await icon.isDisabled().catch(() => false));
+        const target = disabled
+            ? this.page.locator('#refresh-btn').or(this.page.getByRole('button', { name: /^refresh$/i })).first()
+            : icon;
+        if (!(await target.isVisible().catch(() => false))) {
+            return;
+        }
+        if (await target.isDisabled().catch(() => false)) {
+            return;
+        }
+        await target.click({ timeout: 3000 }).catch(() => {
+            this.throwIfUploadPageClosed();
+        });
+    }
+
+    /** Upload-history row for this workbook. Ignores other files and the list banner. */
+    private uploadedFileRow(fileLabel: string) {
+        return this.page.locator('tr, .content').filter({ hasText: fileLabel }).first();
+    }
+
+    private statusFromLabel(raw: string): 'completed' | 'error' | null {
+        const text = raw.replace(/\s+/g, ' ').trim().toLowerCase();
+        if (
+            text === 'error' ||
+            text === 'error in records' ||
+            text === 'failed' ||
+            text === 'export failed' ||
+            text === 'processing error'
+        ) {
+            return 'error';
+        }
+        if (text === 'completed' || text === 'ready to submit' || text === 'success') {
+            return 'completed';
+        }
+        return null;
+    }
+
+    /** Latest upload banner: "Status : Export Failed" / "Status : Processing Error". */
+    private async readUploadBannerStatus(): Promise<{ status: 'completed' | 'error'; label: string } | null> {
+        const statusWord = this.page.getByText(/^Status$/, { exact: true }).first();
+        if ((await statusWord.count()) === 0) {
+            return null;
+        }
+        const parentText = (await statusWord.locator('xpath=..').innerText().catch(() => '')) ?? '';
+        const label = parentText.split(':').pop()?.replace(/\s+/g, ' ').trim() ?? '';
+        const status = this.statusFromLabel(label);
+        if (!status) {
+            return null;
+        }
+        return { status, label };
+    }
+
+    private async readScopedUploadStatus(
+        fileLabel?: string
+    ): Promise<{ status: 'completed' | 'error'; label: string } | null> {
+        const row = fileLabel ? this.uploadedFileRow(fileLabel) : null;
+        const rowVisible = row !== null && (await row.count()) > 0;
+        const error = rowVisible
+            ? row.locator('span.error, span.failed').first()
+            : this.errorStatus();
+        if ((await error.count()) > 0) {
+            const label = (await error.textContent().catch(() => null))?.trim() || 'error';
+            return { status: 'error', label };
+        }
+        const completed = rowVisible
+            ? row.locator('span.completed, span.success').first()
+            : this.completedStatus();
+        if ((await completed.count()) > 0) {
+            const label = (await completed.textContent().catch(() => null))?.trim() || 'completed';
+            return { status: 'completed', label };
+        }
+        if (rowVisible && row !== null) {
+            const paragraph = (await row.locator('p, span').first().textContent().catch(() => null))?.trim() ?? '';
+            const fromParagraph = this.statusFromLabel(paragraph);
+            if (fromParagraph) {
+                return { status: fromParagraph, label: paragraph };
             }
+        }
+        return this.readUploadBannerStatus();
+    }
 
-            if (await oppositeStatusLocator.count() > 0) {
-                const observedText =
-                    (await oppositeStatusLocator.first().textContent().catch(() => null))?.trim() ?? oppositeStatus;
-                throw new Error(
-                    `Upload status mismatch: expected "${status}" but observed "${oppositeStatus}" (${observedText}).`
-                );
+    /**
+     * Look for a completed or error row for 2 minutes. If neither is there,
+     * reload the upload page and look again until `timeoutMs`.
+     * When `fileLabel` is set, only that workbook's history row counts.
+     * When `expected` is set, the other status is a mismatch.
+     */
+    private async pollUploadStatus(
+        timeoutMs: number,
+        expected?: 'completed' | 'error',
+        fileLabel?: string
+    ): Promise<'completed' | 'error'> {
+        const start = Date.now();
+        let windowStart = start;
+        let lastRefreshClick = 0;
+
+        while (Date.now() - start < timeoutMs) {
+            this.throwIfUploadPageClosed();
+            const observed = await this.readScopedUploadStatus(fileLabel);
+            if (observed) {
+                this.lastStatusLabel = observed.label;
+                if (expected && observed.status !== expected) {
+                    throw new Error(
+                        `Upload status mismatch: expected "${expected}" but observed "${observed.status}" (${observed.label}).`
+                    );
+                }
+                return observed.status;
             }
+            if (Date.now() - windowStart >= UPLOAD_STATUS_PAGE_REFRESH_MS) {
+                await this.reloadUploadPage();
+                windowStart = Date.now();
+                lastRefreshClick = 0;
+                continue;
+            }
+            if (Date.now() - lastRefreshClick >= UPLOAD_STATUS_REFRESH_CLICK_MS) {
+                await this.clickUploadStatusRefresh(fileLabel);
+                lastRefreshClick = Date.now();
+            }
+            await this.pauseUploadStatusPoll();
+        }
 
-            await this.tryClickUploadRowRefresh();
+        const which = fileLabel ? ` for ${fileLabel}` : '';
+        throw new Error(`Upload status did not become completed/error within timeout${which}`);
+    }
 
-            return false;
+    /** Error workbook exists only for these upload statuses. */
+    static isErrorRecordStatus(label: string): boolean {
+        const text = label.replace(/\s+/g, ' ').trim().toLowerCase();
+        return text === 'error' || text === 'error in records';
+    }
 
-        }, {
-            timeout: UPLOAD_STATUS_TIMEOUT_MS,
-            intervals: [500],
-        }).toBe(true);
+    async waitForStatus(status: 'completed' | 'error', fileLabel?: string): Promise<string> {
+        await this.pollUploadStatus(UPLOAD_STATUS_TIMEOUT_MS, status, fileLabel);
+        return this.lastStatusLabel;
     }
 
     async waitForAnyStatus(): Promise<'completed' | 'error'> {
-        const timeoutMs = UPLOAD_STATUS_TIMEOUT_MS;
-        const start = Date.now();
-
-        while (Date.now() - start < timeoutMs) {
-            if (this.page.isClosed()) {
-                throw new Error('Upload wait ended: page or browser was closed');
-            }
-            if (await this.errorStatus().count() > 0) {
-                return 'error';
-            }
-            if (await this.completedStatus().count() > 0) {
-                return 'completed';
-            }
-            await this.tryClickUploadRowRefresh();
-            try {
-                await this.page.waitForTimeout(500);
-            } catch (error) {
-                if (this.page.isClosed()) {
-                    throw new Error('Upload wait ended: page or browser was closed');
-                }
-                throw error;
-            }
-        }
-
-        throw new Error('Upload status did not become completed/error within timeout');
+        return this.pollUploadStatus(UPLOAD_STATUS_TIMEOUT_MS);
     }
 
     async waitForErrorFileDownloadEnabled() {

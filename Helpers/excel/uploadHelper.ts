@@ -168,10 +168,11 @@ export async function uploadAndVerifyStatus(
     page: Page,
     filePath: string,
     expectedStatus: 'completed' | 'error'
-) {
+): Promise<string> {
     const uploadPage = await navigateToUpload(page);
     await uploadPage.uploadFile(filePath);
-    await uploadPage.waitForStatus(expectedStatus);
+    const fileLabel = path.basename(filePath, path.extname(filePath));
+    return uploadPage.waitForStatus(expectedStatus, fileLabel);
 }
 
 export async function uploadAndVerify(

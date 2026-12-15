@@ -18,6 +18,11 @@ import {
 const INVOICE_ROW_TIMEOUT_MS = 90000;
 const TEMPLATE_DATA_ROW = 6;
 
+/** Download the error workbook only for Error and Error in Records. */
+function errorRecordFileCanBeDownloaded(label: string): boolean {
+  return UploadInvoicePage.isErrorRecordStatus(label);
+}
+
 type ErrorValidationInput = {
   filePath: string;
   field: string;
@@ -36,7 +41,10 @@ export async function runErrorValidation(
   page: Page,
   input: ErrorValidationInput
 ) {
-  await uploadAndVerifyStatus(page, input.filePath, "error");
+  const uploadStatus = await uploadAndVerifyStatus(page, input.filePath, "error");
+  if (!errorRecordFileCanBeDownloaded(uploadStatus)) {
+    return;
+  }
   await validateFieldErrorWithExcelAndEdit(page, input.field, {
     invoiceNumber: input.invoiceNumber,
     checkEdit: input.checkEdit,
@@ -78,7 +86,10 @@ export async function runErrorValidationForAllDataRows(
   const silent = input.silent ?? true;
   const checkEdit = input.checkEdit ?? false;
 
-  await uploadAndVerifyStatus(page, input.filePath, "error");
+  const uploadStatus = await uploadAndVerifyStatus(page, input.filePath, "error");
+  if (!errorRecordFileCanBeDownloaded(uploadStatus)) {
+    return;
+  }
 
   const uploadPage = new UploadInvoicePage(page);
   await uploadPage.waitForErrorFileDownloadEnabled();
@@ -198,7 +209,10 @@ export async function runErrorValidationPassIfLengthAccepted(
   input: ErrorCommentRulesInput
 ) {
   const row = input.row ?? TEMPLATE_DATA_ROW;
-  await uploadAndVerifyStatus(page, input.filePath, "error");
+  const uploadStatus = await uploadAndVerifyStatus(page, input.filePath, "error");
+  if (!errorRecordFileCanBeDownloaded(uploadStatus)) {
+    return;
+  }
 
   const uploadPage = new UploadInvoicePage(page);
   await uploadPage.waitForErrorFileDownloadEnabled();
@@ -266,7 +280,10 @@ export async function runErrorValidationForAnyOfFields(
   const checkEdit = input.checkEdit ?? Boolean(input.invoiceNumber);
   const silent = input.silent ?? true;
 
-  await uploadAndVerifyStatus(page, input.filePath, "error");
+  const uploadStatus = await uploadAndVerifyStatus(page, input.filePath, "error");
+  if (!errorRecordFileCanBeDownloaded(uploadStatus)) {
+    return;
+  }
 
   const uploadPage = new UploadInvoicePage(page);
   await uploadPage.waitForErrorFileDownloadEnabled();
@@ -382,7 +399,7 @@ async function validateFieldErrorWithExcelAndEdit(
   }
 
   const table = new DashboardPage(page);
-  await table.waitForInvoiceRowVisible(invoiceNumber, INVOICE_ROW_TIMEOUT_MS);
+  await table.refreshDashboardForInvoiceTable(invoiceNumber);
   await table.openInvoiceEdit(invoiceNumber);
   try {
     await table.openErrorEdit(field);

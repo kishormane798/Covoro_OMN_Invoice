@@ -34,8 +34,10 @@ import {
   type OmnUiSection,
 } from "../../testData/ui/omnUiInvoiceValidation";
 
-export const OMN_UI_SUBMIT_INVOICE_TEST_TIMEOUT_MS = 12 * 60 * 1000;
-export const OMN_UI_SUBMIT_INVOICE_MULTI_TEST_TIMEOUT_MS = 15 * 60 * 1000;
+/** Covoro Excel submit is 6 minutes. The form needs 2 minutes more. */
+export const OMN_UI_SUBMIT_INVOICE_TEST_TIMEOUT_MS = 8 * 60 * 1000;
+/** Covoro multi-line submit is 8 minutes. The form needs 2 minutes more. */
+export const OMN_UI_SUBMIT_INVOICE_MULTI_TEST_TIMEOUT_MS = 10 * 60 * 1000;
 
 /** Same env knob as Excel submit (`SUBMIT_INVOICE_DELIVERY_TIMEOUT_MS`). */
 export const OMN_UI_SUBMIT_INVOICE_DELIVERY_TIMEOUT_MS = (() => {

@@ -35,6 +35,34 @@ export type WaitForEInvoiceIdleOptions = {
   maxLoaderRefreshes?: number;
 };
 
+const STATUS_REFRESH_CLICK_MS = 1500;
+
+/** Upload-history reload icon. The list Refresh button is the fallback. */
+async function clickStatusRefresh(page: Page): Promise<void> {
+  if (page.isClosed()) {
+    return;
+  }
+  const icon = page.locator("span.refresh-icon").first();
+  const attached = (await icon.count()) > 0 && (await icon.isVisible().catch(() => false));
+  const ariaDisabled = attached ? await icon.getAttribute("aria-disabled").catch(() => null) : null;
+  const className = attached ? (await icon.getAttribute("class").catch(() => null)) ?? "" : "";
+  const disabled =
+    !attached ||
+    ariaDisabled === "true" ||
+    /\bdisabled\b/i.test(className) ||
+    (await icon.isDisabled().catch(() => false));
+  const target = disabled
+    ? page.locator("#refresh-btn").or(page.getByRole("button", { name: /^refresh$/i })).first()
+    : icon;
+  if (!(await target.isVisible().catch(() => false))) {
+    return;
+  }
+  if (await target.isDisabled().catch(() => false)) {
+    return;
+  }
+  await target.click({ timeout: 2000 }).catch(() => {});
+}
+
 async function softNavigateSameUrl(page: Page): Promise<void> {
   const url = page.url();
   if (url && url !== "about:blank") {
@@ -69,6 +97,8 @@ async function hardNavigateSameUrl(page: Page): Promise<void> {
 
 /**
  * Wait until “Validating” list text and the app loader (`loader-wrapper` / status Loading) are gone.
+ * While Validating is showing, click the upload refresh icon every 1.5 seconds.
+ * If that icon is disabled or removed, click the invoice-list Refresh button instead.
  * If the loader stays up past `loaderStuckBeforeRefreshMs`, same-URL navigates (up to `maxLoaderRefreshes`), then keeps waiting until `timeoutMs`.
  */
 export async function waitForEInvoiceListValidatingGone(
@@ -87,6 +117,7 @@ export async function waitForEInvoiceListValidatingGone(
 
   let refreshesDone = 0;
   let loaderBlockStart: number | null = null;
+  let lastRefreshClick = 0;
   let deadline = Date.now() + timeoutMs;
   const tickMs = 400;
 
@@ -113,6 +144,11 @@ export async function waitForEInvoiceListValidatingGone(
 
     if (!validating && !loaderBlocking) {
       return;
+    }
+
+    if (validating && Date.now() - lastRefreshClick >= STATUS_REFRESH_CLICK_MS) {
+      await clickStatusRefresh(page);
+      lastRefreshClick = Date.now();
     }
 
     if (loaderBlocking) {
