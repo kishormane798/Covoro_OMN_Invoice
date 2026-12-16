@@ -108,6 +108,11 @@ export class UploadInvoicePage {
         return /current selection\s+not selected/i.test(blockText);
     }
 
+    /** Failed map after refresh + one remap. Detail keeps the UI text for the report. */
+    private notAbleToMapTemplate(detail: string): Error {
+        return new Error(`not able to map template. ${detail}`);
+    }
+
     private currentSelectionMatchesExpected(
         templateLabel: string,
         blockText: string,
@@ -219,6 +224,15 @@ export class UploadInvoicePage {
         }
     }
 
+    /** E-Invoice list, not the upload dialog. The list banner is another file's status. */
+    private isOnEInvoiceDashboard(): boolean {
+        try {
+            return new URL(this.page.url()).pathname.toLowerCase().includes('einvoice-dashboard');
+        } catch {
+            return this.page.url().toLowerCase().includes('einvoice-dashboard');
+        }
+    }
+
     /** Upload screen is already open. `#upload-invoice-btn` is only on the dashboard. */
     private isOnUploadInvoicePage(): boolean {
         try {
@@ -290,9 +304,95 @@ export class UploadInvoicePage {
         await this.openUploadDialog();
     }
 
+    /**
+     * One extra Change Mapping pass when Upload still shows "Not Selected" after the wizard.
+     * Does not call assertUploadTemplateSelection (that would loop).
+     */
+    private async reapplyNotSelectedTemplate(expectedLabel: string): Promise<void> {
+        const changeMapping = this.page
+            .locator(SELECTORS.changeMappingButton)
+            .filter({ hasText: /Change Mapping/i })
+            .first();
+        if (
+            (await changeMapping.count()) === 0 ||
+            !(await changeMapping.isVisible().catch(() => false))
+        ) {
+            return;
+        }
+        await changeMapping.click({ timeout: 15000 });
+        await this.page.waitForTimeout(300);
+
+        const templateInput = this.page.locator(SELECTORS.templateInput);
+        await templateInput.waitFor({ state: 'visible', timeout: 15000 });
+        await this.enableMappingWizardIfDisabled();
+        if (await templateInput.isDisabled().catch(() => false)) {
+            await this.returnToUploadViaBackArrow();
+            return;
+        }
+
+        await templateInput.click({ timeout: 15000 });
+        const listbox = this.page.locator(SELECTORS.templateListbox);
+        if (!(await listbox.isVisible().catch(() => false))) {
+            const autoRoot = this.page
+                .locator(SELECTORS.templateAutocompleteRoot)
+                .filter({ has: this.page.locator(SELECTORS.templateInput) });
+            const openBtn = autoRoot.locator('button[title="Open"]');
+            if (await openBtn.count()) {
+                await openBtn.first().click();
+            }
+        }
+        await listbox.waitFor({ state: 'visible', timeout: 10000 });
+
+        const exactOption = this.page.getByRole('option', { name: expectedLabel, exact: true });
+        if ((await exactOption.count()) > 0) {
+            await exactOption.click();
+        } else {
+            const simplified = /simplified/i.test(expectedLabel);
+            const loose = simplified
+                ? listbox
+                      .locator('[role="option"]')
+                      .filter({ hasText: /COVORO.*Simplified.*Template|OMAN.*Simplified/i })
+                      .first()
+                : listbox
+                      .locator('[role="option"]')
+                      .filter({ hasText: /COVORO Template - Excel/i })
+                      .filter({ hasNotText: /Simplified/i })
+                      .first();
+            if ((await loose.count()) === 0) {
+                const fromListbox = await listbox.locator('[role="option"]').allTextContents();
+                throw this.notAbleToMapTemplate(
+                    `Template option "${expectedLabel}" not found in dropdown. Options: ${JSON.stringify(fromListbox)}`
+                );
+            }
+            await loose.click();
+        }
+
+        if (this.isOnChangeMappingRoute() && !(await this.hasUploadMappingModal())) {
+            const saveBtn = this.page.getByRole('button', { name: /^Save$/i }).first();
+            if ((await saveBtn.count()) > 0 && (await saveBtn.isVisible().catch(() => false))) {
+                await saveBtn.click({ timeout: 15000 });
+                await this.page.waitForTimeout(500);
+            }
+        }
+
+        const saveOrNextBtn = this.saveOrNextButton();
+        if (
+            (await saveOrNextBtn.count()) > 0 &&
+            (await saveOrNextBtn.isVisible().catch(() => false))
+        ) {
+            await saveOrNextBtn.click({ timeout: 15000 });
+            await this.page.waitForTimeout(500);
+        }
+
+        if (!(await this.isUploadDialogReady())) {
+            await this.returnToUploadViaBackArrow();
+        }
+    }
+
     private async assertUploadTemplateSelection(
         currentSelectionBlock: ReturnType<Page['locator']>,
-        expectedLabel: string
+        expectedLabel: string,
+        remapNotSelected = true
     ): Promise<void> {
         const matchesExpectedSelection = async () => {
             const { templateLabel, blockText } =
@@ -303,10 +403,37 @@ export class UploadInvoicePage {
                 expectedLabel
             );
         };
-        await expect.poll(matchesExpectedSelection, {
-            timeout: 20000,
-            intervals: [500],
-        }).toBe(true);
+        let matched = false;
+        try {
+            await expect.poll(matchesExpectedSelection, {
+                timeout: 20000,
+                intervals: [500],
+            }).toBe(true);
+            matched = true;
+        } catch {
+            matched = false;
+        }
+        if (!matched) {
+            const { templateLabel, blockText } =
+                await this.readCurrentTemplateMapping(currentSelectionBlock);
+            if (
+                remapNotSelected &&
+                this.isNotSelectedPlaceholder(templateLabel, blockText)
+            ) {
+                await this.reapplyNotSelectedTemplate(expectedLabel);
+                await this.assertUploadTemplateSelection(
+                    currentSelectionBlock,
+                    expectedLabel,
+                    false
+                );
+                return;
+            }
+            const shown =
+                UploadInvoicePage.normalizeSelectionText(templateLabel || blockText) || '(empty)';
+            throw this.notAbleToMapTemplate(
+                `Current Selection stayed "${shown}". Expected "${expectedLabel}".`
+            );
+        }
         await this.fileInput().waitFor({ state: 'attached', timeout: 20000 });
         await expect(this.uploadTitle()).toBeVisible({ timeout: 20000 });
     }
@@ -330,7 +457,9 @@ export class UploadInvoicePage {
                 await this.assertUploadTemplateSelection(currentSelectionBlock, expectedLabel);
                 return;
             }
-            throw new Error('Save/Process & Next not found in template mapping wizard');
+            throw this.notAbleToMapTemplate(
+                'Save/Process & Next not found in template mapping wizard'
+            );
         }
         await saveOrNextBtn.click({ timeout: 15000 });
         await this.page.waitForTimeout(500);
@@ -369,17 +498,32 @@ export class UploadInvoicePage {
             return;
         }
         await btn.scrollIntoViewIfNeeded().catch(() => {});
-        try {
-            await btn.click({ timeout: 15000 });
-        } catch {
-            await btn.click({ timeout: 15000, force: true });
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+                await btn.click({ timeout: 15000 });
+            } catch {
+                await btn.click({ timeout: 15000, force: true });
+            }
+            try {
+                await this.fileInput().waitFor({ state: 'attached', timeout: 20_000 });
+                return;
+            } catch (err) {
+                const stillOnDashboard =
+                    !this.isOnUploadInvoicePage() && !(await this.isUploadDialogReady());
+                if (attempt === 2 || !stillOnDashboard) {
+                    throw new Error(
+                        `Upload Invoice did not open the file picker after ${attempt} click(s). URL: ${this.page.url()} — ${err instanceof Error ? err.message : String(err)}`
+                    );
+                }
+            }
         }
-        await this.fileInput().waitFor({ state: 'attached' });
     }
 
     /**
      * Ensures "Current Selection" matches the expected COVORO template mapping before upload.
-     * "Not Selected" reloads the upload page once. If the label is still empty, Change Mapping runs.
+     * Landing on "Not Selected" reloads the upload page once. If the label is still missing,
+     * Change Mapping runs once. If that map does not stick, the case fails with
+     * "not able to map template".
      */
     async ensureExpectedTemplateMapping(mode: UploadTemplateUiMode): Promise<void> {
         const expectedLabel = labelForUploadTemplateMode(mode);
@@ -452,92 +596,100 @@ export class UploadInvoicePage {
             .filter({ hasText: /Change Mapping/i })
             .first();
         if ((await changeMapping.count()) === 0) {
-            throw new Error(
+            throw this.notAbleToMapTemplate(
                 `Change Mapping not found; cannot set template to "${expectedLabel}" (current: "${resolved.templateLabel || resolved.blockText}")`
             );
         }
-        await changeMapping.click({ timeout: 15000 });
-        await this.page.waitForTimeout(300);
+        try {
+            await changeMapping.click({ timeout: 15000 });
+            await this.page.waitForTimeout(300);
 
-        const templateInput = this.page.locator(SELECTORS.templateInput);
-        await templateInput.waitFor({ state: 'visible', timeout: 15000 });
-        await this.enableMappingWizardIfDisabled();
-        const mappingInputValue = await this.waitForTemplateMappingInputValue(20000);
-        if (
-            this.currentSelectionMatchesExpected(
-                mappingInputValue,
-                mappingInputValue,
-                expectedLabel
-            )
-        ) {
+            const templateInput = this.page.locator(SELECTORS.templateInput);
+            await templateInput.waitFor({ state: 'visible', timeout: 15000 });
+            await this.enableMappingWizardIfDisabled();
+            const mappingInputValue = await this.waitForTemplateMappingInputValue(20000);
+            if (
+                this.currentSelectionMatchesExpected(
+                    mappingInputValue,
+                    mappingInputValue,
+                    expectedLabel
+                )
+            ) {
+                await this.completeMappingWizardAndReturnToUpload(
+                    currentSelectionBlock,
+                    expectedLabel
+                );
+                return;
+            }
+
+            await this.enableMappingWizardIfDisabled();
+            if (await templateInput.isDisabled().catch(() => false)) {
+                throw this.notAbleToMapTemplate(
+                    `Template field stayed disabled (value="${mappingInputValue || '(empty)'}"). ` +
+                        `Expected "${expectedLabel}". Enable mapping via Edit or set template for this TIN.`
+                );
+            }
+            await templateInput.click({ timeout: 15000 });
+
+            const listbox = this.page.locator(SELECTORS.templateListbox);
+            if (!(await listbox.isVisible().catch(() => false))) {
+                const autoRoot = this.page
+                    .locator(SELECTORS.templateAutocompleteRoot)
+                    .filter({ has: this.page.locator(SELECTORS.templateInput) });
+                const openBtn = autoRoot.locator('button[title="Open"]');
+                if (await openBtn.count()) {
+                    await openBtn.first().click();
+                }
+            }
+
+            await listbox.waitFor({ state: 'visible', timeout: 10000 });
+
+            const exactOption = this.page.getByRole('option', {
+                name: expectedLabel,
+                exact: true
+            });
+            if ((await exactOption.count()) > 0) {
+                await exactOption.click();
+            } else {
+                const loose =
+                    mode === 'simplified'
+                        ? listbox
+                              .locator('[role="option"]')
+                              .filter({ hasText: /COVORO.*Simplified.*Template|OMAN.*Simplified/i })
+                              .first()
+                        : listbox
+                              .locator('[role="option"]')
+                              .filter({ hasText: /COVORO Template - Excel/i })
+                              .filter({ hasNotText: /Simplified/i })
+                              .first();
+                if ((await loose.count()) === 0) {
+                    const fromListbox = await listbox.locator('[role="option"]').allTextContents();
+                    throw this.notAbleToMapTemplate(
+                        `Template option "${expectedLabel}" not found in dropdown. Options: ${JSON.stringify(fromListbox)}`
+                    );
+                }
+                await loose.click();
+            }
+
+            if (this.isOnChangeMappingRoute() && !(await this.hasUploadMappingModal())) {
+                const saveBtn = this.page.getByRole('button', { name: /^Save$/i }).first();
+                if ((await saveBtn.count()) > 0 && (await saveBtn.isVisible().catch(() => false))) {
+                    await saveBtn.click({ timeout: 15000 });
+                    await this.page.waitForTimeout(500);
+                }
+            }
+
             await this.completeMappingWizardAndReturnToUpload(
                 currentSelectionBlock,
                 expectedLabel
             );
-            return;
-        }
-
-        await this.enableMappingWizardIfDisabled();
-        if (await templateInput.isDisabled().catch(() => false)) {
-            throw new Error(
-                `Template field stayed disabled (value="${mappingInputValue || '(empty)'}"). ` +
-                    `Expected "${expectedLabel}". Enable mapping via Edit or set template for this TIN.`
-            );
-        }
-        await templateInput.click({ timeout: 15000 });
-
-        const listbox = this.page.locator(SELECTORS.templateListbox);
-        if (!(await listbox.isVisible().catch(() => false))) {
-            const autoRoot = this.page
-                .locator(SELECTORS.templateAutocompleteRoot)
-                .filter({ has: this.page.locator(SELECTORS.templateInput) });
-            const openBtn = autoRoot.locator('button[title="Open"]');
-            if (await openBtn.count()) {
-                await openBtn.first().click();
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (message.startsWith('not able to map template')) {
+                throw error;
             }
+            throw this.notAbleToMapTemplate(message);
         }
-
-        await listbox.waitFor({ state: 'visible', timeout: 10000 });
-
-        const exactOption = this.page.getByRole('option', {
-            name: expectedLabel,
-            exact: true
-        });
-        if ((await exactOption.count()) > 0) {
-            await exactOption.click();
-        } else {
-            const loose =
-                mode === 'simplified'
-                    ? listbox
-                          .locator('[role="option"]')
-                          .filter({ hasText: /COVORO.*Simplified.*Template|OMAN.*Simplified/i })
-                          .first()
-                    : listbox
-                          .locator('[role="option"]')
-                          .filter({ hasText: /COVORO Template - Excel/i })
-                          .filter({ hasNotText: /Simplified/i })
-                          .first();
-            if ((await loose.count()) === 0) {
-                const fromListbox = await listbox.locator('[role="option"]').allTextContents();
-                throw new Error(
-                  `Template option "${expectedLabel}" not found in dropdown. Options: ${JSON.stringify(fromListbox)}`
-                );
-            }
-            await loose.click();
-        }
-
-        if (this.isOnChangeMappingRoute() && !(await this.hasUploadMappingModal())) {
-            const saveBtn = this.page.getByRole('button', { name: /^Save$/i }).first();
-            if ((await saveBtn.count()) > 0 && (await saveBtn.isVisible().catch(() => false))) {
-                await saveBtn.click({ timeout: 15000 });
-                await this.page.waitForTimeout(500);
-            }
-        }
-
-        await this.completeMappingWizardAndReturnToUpload(
-            currentSelectionBlock,
-            expectedLabel
-        );
     }
 
     /** Registers the workbook path for failure attachments (uploaded file — not server download). */
@@ -752,6 +904,19 @@ export class UploadInvoicePage {
     }
 
     async downloadErrorFileViaClick(): Promise<string> {
+        try {
+            return await this.captureErrorFileDownload();
+        } catch (err) {
+            if (!this.isOnEInvoiceDashboard() || (await this.isUploadDialogReady())) {
+                throw err;
+            }
+            await this.openUploadDialog();
+            await this.waitForErrorFileDownloadEnabled();
+            return await this.captureErrorFileDownload();
+        }
+    }
+
+    private async captureErrorFileDownload(): Promise<string> {
         const timeoutMs = DOWNLOAD_RESPONSE_TIMEOUT_MS;
         const filePath = path.join(
             process.cwd(),

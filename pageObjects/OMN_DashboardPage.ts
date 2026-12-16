@@ -97,9 +97,9 @@ function parseElectronicTinFromUiText(text: string): string | null {
   return bare ? bare[1] : null;
 }
 
-/** Sidebar card line from live picker: `TIN: OM1108202604`. */
+/** Sidebar card line: `TIN: OM1108202604` or `TIN - OM1108202604`. */
 function businessCardTinLine(tin: string): RegExp {
-  return new RegExp(`^\\s*TIN:\\s*${escapeRegExp(tin)}\\s*$`, "i");
+  return new RegExp(`^\\s*TIN\\s*[:\\-–]\\s*${escapeRegExp(tin)}\\s*$`, "i");
 }
 
 /** TRN often shown as 15 digits ending in 00003 → electronic is first 10. Oman VATIN is kept intact. */
@@ -272,7 +272,24 @@ export class DashboardPage {
     return parseElectronicTinFromUiText(raw) ?? normalizeElectronicTinDigits(raw);
   }
 
+  /**
+   * TIN on the E-Invoice Dashboard header: `h5` inside `.business-details-header`,
+   * for example `TIN - OM1108202600`. Reselect uses this value, not other TINs on the page.
+   */
+  private einvoiceDashboardHeaderTin() {
+    return this.page
+      .locator(".business-title-header-container .business-details-header h5")
+      .filter({ hasText: /TIN\s*[-:–]\s*OM\d{10}/i })
+      .first();
+  }
+
     async readEinvoiceShellElectronicTin(): Promise<string | null> {
+    const dashboardHeaderTin = this.einvoiceDashboardHeaderTin();
+    if ((await dashboardHeaderTin.count()) > 0 && (await dashboardHeaderTin.isVisible().catch(() => false))) {
+      const text = (await dashboardHeaderTin.innerText().catch(() => "")) ?? "";
+      const fromHeader = parseElectronicTinFromUiText(text);
+      if (fromHeader) return fromHeader;
+    }
     const headerLocs = [
       this.page.getByTestId("product-header").first(),
       this.page.locator("#product-header").first(),
@@ -282,11 +299,10 @@ export class DashboardPage {
       if ((await loc.count()) === 0) continue;
       if (!(await loc.isVisible().catch(() => false))) continue;
       const text = (await loc.innerText().catch(() => "")) ?? "";
-      const hit = parseElectronicTinFromUiText(text) ?? normalizeElectronicTinDigits(text);
+      const hit = parseElectronicTinFromUiText(text);
       if (hit) return hit;
     }
-    const body = ((await this.page.locator("body").innerText().catch(() => "")) ?? "").slice(0, 14_000);
-    return parseElectronicTinFromUiText(body);
+    return null;
   }
 
   /** Table row for an invoice # (ancestor of the ellipsis cell). */
@@ -774,7 +790,10 @@ export class DashboardPage {
    * Ground truth: `.sidebar .business-cards-container` with `#searchBusiness` and
    * `p.tin-number` text `TIN: OM1108202604`.
    */
-  async selectBusinessCardByTin(tin: string): Promise<void> {
+  async selectBusinessCardByTin(
+    tin: string,
+    opts?: { force?: boolean }
+  ): Promise<void> {
     const trimmed = String(tin).trim();
     if (!trimmed) return;
 
@@ -789,11 +808,10 @@ export class DashboardPage {
     try {
       await card.waitFor({ state: "visible", timeout: 20_000 });
     } catch {
-      flowWarn(
-        "DashboardPage",
-        `No visible .business-detail for TIN ${trimmed} (URL=${this.page.url()}).`
+      const openTin = await this.readSelectedBusinessPickerTin();
+      throw new Error(
+        `not able to upload as ${trimmed}. Seller VAT Identifier, electronic address scheme, and electronic address were created for ${trimmed}, but the open business is ${openTin ?? "(unknown)"}.`
       );
-      return;
     }
 
     await card.scrollIntoViewIfNeeded().catch(() => {});
@@ -803,7 +821,7 @@ export class DashboardPage {
     const alreadySelected = await card.evaluate((el) =>
       el.classList.contains("business-details-selected")
     );
-    if (alreadySelected) {
+    if (alreadySelected && !opts?.force) {
       return;
     }
 
@@ -827,9 +845,9 @@ export class DashboardPage {
     }
 
     if (!clicked) {
-      flowWarn(
-        "DashboardPage",
-        `Could not activate business card for TIN ${trimmed} (all click strategies failed).`
+      const openTin = await this.readSelectedBusinessPickerTin();
+      throw new Error(
+        `not able to upload as ${trimmed}. Seller VAT Identifier, electronic address scheme, and electronic address were created for ${trimmed}, but the open business is ${openTin ?? "(unknown)"}.`
       );
     }
 
@@ -841,8 +859,27 @@ export class DashboardPage {
   }
 
   /**
+   * Open TIN is not the seller TIN: return to the business dashboard, select that
+   * card, select it again, then re-enter e-invoice.
+   */
+  private async reselectTinFromBusinessDashboard(tin: string): Promise<void> {
+    await this.page.goto(this.buildAppUrl("/business-dashboard"), {
+      waitUntil: "commit",
+      timeout: 20_000,
+    });
+    await this.waitForDashboardStability(90_000);
+    await this.dismissLatestUpdateModalIfPresent({ waitMs: 800 });
+    await this.selectBusinessCardByTin(tin);
+    await this.selectBusinessCardByTin(tin, { force: true });
+    await this.selectEInvoiceProductCard();
+    await this.clickEInvoiceDashboardEntry();
+    await this.waitForPostDashboardEntry();
+  }
+
+  /**
    * Go to business dashboard, optionally select `businessTin` card, click **Go to E-Invoicing**, wait for shell.
    * `businessTin: null` clears the per-page stored TIN (`pageContextBusinessTin`).
+   * A different e-invoice TIN is corrected once via `reselectTinFromBusinessDashboard`.
    */
   async openDashboard(opts?: { businessTin?: string | null }) {
     if (opts !== undefined) {
@@ -879,6 +916,24 @@ export class DashboardPage {
     }
     await this.clickEInvoiceDashboardEntry();
     await this.waitForPostDashboardEntry();
+    if (tinToSelect) {
+      await this.einvoiceDashboardHeaderTin()
+        .waitFor({ state: "visible", timeout: 15_000 })
+        .catch(() => {});
+      const shellTin = await this.readEinvoiceShellElectronicTin();
+      if (shellTin && shellTin.toUpperCase() !== tinToSelect.toUpperCase()) {
+        await this.reselectTinFromBusinessDashboard(tinToSelect);
+        await this.einvoiceDashboardHeaderTin()
+          .waitFor({ state: "visible", timeout: 15_000 })
+          .catch(() => {});
+        const afterReselect = await this.readEinvoiceShellElectronicTin();
+        if (!afterReselect || afterReselect.toUpperCase() !== tinToSelect.toUpperCase()) {
+          throw new Error(
+            `not able to upload as ${tinToSelect}. Seller VAT Identifier, electronic address scheme, and electronic address were created for ${tinToSelect}, but the e-invoice TIN is ${afterReselect ?? "(unknown)"}.`
+          );
+        }
+      }
+    }
     if (process.env.UAE_EINVOICE_DEBUG_DASHBOARD === "1") {
       const shellTin = await this.readEinvoiceShellElectronicTin();
       reportLog(
@@ -1048,9 +1103,34 @@ export class DashboardPage {
    * search, and wait for the row before Options → Submit.
    */
   async refreshDashboardForInvoiceTable(invoiceNumber: string): Promise<void> {
+    const timeoutMs = 120_000;
+    const deadline = Date.now() + timeoutMs;
     await this.refreshDashboard();
-    await this.searchInvoiceInTable(invoiceNumber);
-    await this.waitForInvoiceRowVisible(invoiceNumber, 120_000);
+    let refreshedAfterMiss = false;
+    let lastError: unknown;
+    while (Date.now() < deadline) {
+      await this.searchInvoiceInTable(invoiceNumber);
+      const slice = Math.min(60_000, deadline - Date.now());
+      if (slice <= 0) {
+        break;
+      }
+      try {
+        // ≤60s uses a single wait and does not reload the page (a reload clears search).
+        await this.waitForInvoiceRowVisible(invoiceNumber, slice);
+        return;
+      } catch (err) {
+        lastError = err;
+        if (refreshedAfterMiss) {
+          break;
+        }
+        refreshedAfterMiss = true;
+        await this.refreshDashboard();
+      }
+    }
+    const detail = lastError instanceof Error ? lastError.message : String(lastError ?? "");
+    throw new Error(
+      `Invoice row ${invoiceNumber} never became visible after search and 1 dashboard refresh. ${detail}`
+    );
   }
 
   async submitInvoiceFromTable(invoiceNumber: string) {
