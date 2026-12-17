@@ -98,13 +98,9 @@ export function omanElectronicAddressFromWorkerTin(vat: string): string {
 
 /**
  * Business card TIN before upload: aligned with `electronicTinForParallelIndex` / Python row patch.
- *
- * - Slot 0: `null` — skip card click (default first card).
- * - Slots 1–4: click the matching `.business-detail` Oman VATIN from slots.
+ * Slots 0–4 all search and click the matching `.business-detail` Oman VATIN.
  */
 export function dashboardCardTinForParallelUpload(slotOrParallelIndex: number): string | null {
-  const s = parallelWorkerTinSlot(slotOrParallelIndex);
-  if (s === 0) return null;
   return electronicTinForParallelIndex(slotOrParallelIndex);
 }
 
