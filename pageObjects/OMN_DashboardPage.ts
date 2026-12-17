@@ -649,8 +649,11 @@ export class DashboardPage {
       });
       await this.waitForDashboardStability(90_000);
       await this.dismissLatestUpdateModalIfPresent({ waitMs: 800 });
-      const tinToRestore = pageContextBusinessTin.get(this.page);
+      const tinToRestore =
+        pageContextBusinessTin.get(this.page) ??
+        parallelWorkerDashboardOpenOpts().businessTin;
       if (tinToRestore) {
+        pageContextBusinessTin.set(this.page, tinToRestore);
         await this.selectBusinessCardByTin(tinToRestore);
       }
       await this.selectEInvoiceProductCard();
@@ -1226,6 +1229,7 @@ export class DashboardPage {
     return primary.or(fallback).first();
   }
 
+  /** Status polls return here. Re-open only this worker's TIN, not the default card. */
   private async refreshDashboard() {
     const dashboardUrl = this.buildAppUrl("/business-dashboard");
     await this.page.goto(dashboardUrl, {
@@ -1233,7 +1237,7 @@ export class DashboardPage {
     });
     await this.page.waitForLoadState("load", { timeout: 8000 }).catch(() => {});
     await this.page.waitForTimeout(400);
-    await this.openDashboard();
+    await this.openDashboard(parallelWorkerDashboardOpenOpts());
   }
 
   private async searchInvoiceInTable(invoiceNumber: string) {
