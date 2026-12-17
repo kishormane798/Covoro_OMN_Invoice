@@ -12,10 +12,13 @@ import path from 'path';
 import fs from 'fs';
 import {
   type UploadTemplateUiMode,
+  getExpectedUploadTemplateMode,
   labelForUploadTemplateMode,
 } from '../Helpers/excel/uploadHelper';
+import { parallelWorkerDashboardOpenOpts } from '../Helpers/worker/parallelWorkerSubmitIdentity';
 import { waitForLocatorWithPageRefresh } from '../Helpers/waitForWithPageRefresh';
 import { generatedFiles } from '../utils/excel/invoiceExcel';
+import { DashboardPage } from './OMN_DashboardPage';
 
 const SELECTORS = {
     uploadButton: '#upload-invoice-btn',
@@ -287,6 +290,8 @@ export class UploadInvoicePage {
                 .poll(leftMappingOrUploadReady, { timeout: 15000, intervals: [400] })
                 .toBe(true);
         }
+
+        await this.reenterWorkerBusinessIfHeaderDrifted(1_500);
 
         if (await this.isUploadDialogReady()) {
             await this.fileInput().waitFor({ state: 'attached', timeout: 20000 });
@@ -564,6 +569,7 @@ export class UploadInvoicePage {
 
         if (this.isNotSelectedPlaceholder(recheck.templateLabel, recheck.blockText)) {
             await this.reloadUploadPage();
+            await this.reenterWorkerBusinessIfHeaderDrifted(8_000);
             await this.openUploadDialog();
             const afterRefresh = await this.waitForResolvedTemplateSelection(
                 currentSelectionBlock,
@@ -697,6 +703,17 @@ export class UploadInvoicePage {
         if (!generatedFiles.includes(filePath)) {
             generatedFiles.push(filePath);
         }
+        if (await this.reenterWorkerBusinessIfHeaderDrifted(3_000)) {
+            await this.openUploadDialog();
+            await this.ensureExpectedTemplateMapping(getExpectedUploadTemplateMode());
+            const expected = parallelWorkerDashboardOpenOpts().businessTin;
+            const shell = expected ? await this.readEinvoiceHeaderTin(3_000) : null;
+            if (expected && shell && shell.toUpperCase() !== expected.toUpperCase()) {
+                throw new Error(
+                    `not able to upload as ${expected}. Seller VAT Identifier, electronic address scheme, and electronic address were created for ${expected}, but the e-invoice TIN is ${shell}.`
+                );
+            }
+        }
         await this.fileInput().waitFor({ state: 'attached', timeout: 20000 });
         await this.fileInput().setInputFiles(filePath);
     }
@@ -710,6 +727,33 @@ export class UploadInvoicePage {
     private async reloadUploadPage(): Promise<void> {
         this.throwIfUploadPageClosed();
         await this.page.reload({ waitUntil: 'domcontentloaded', timeout: 90_000 });
+    }
+
+    /** Header `TIN - OM…` after the e-invoice shell is up. Null when the header is not on screen. */
+    private async readEinvoiceHeaderTin(timeoutMs = 8_000): Promise<string | null> {
+        const dashboard = new DashboardPage(this.page);
+        const deadline = Date.now() + timeoutMs;
+        let shell: string | null = null;
+        while (Date.now() < deadline) {
+            shell = await dashboard.readEinvoiceShellElectronicTin();
+            if (shell) return shell;
+            await this.page.waitForTimeout(200);
+        }
+        return null;
+    }
+
+    /**
+     * A reload or `/einvoice-dashboard` navigation opens the default business (TIN …00).
+     * The workbook and the later invoice search use the worker TIN, so re-enter that
+     * business before Change Mapping or before the file is attached.
+     */
+    private async reenterWorkerBusinessIfHeaderDrifted(timeoutMs = 8_000): Promise<boolean> {
+        const expected = parallelWorkerDashboardOpenOpts().businessTin;
+        if (!expected) return false;
+        const shell = await this.readEinvoiceHeaderTin(timeoutMs);
+        if (!shell || shell.toUpperCase() === expected.toUpperCase()) return false;
+        await new DashboardPage(this.page).openDashboard({ businessTin: expected });
+        return true;
     }
 
     private async pauseUploadStatusPoll(): Promise<void> {
