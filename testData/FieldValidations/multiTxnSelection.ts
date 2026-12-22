@@ -5,7 +5,16 @@
  * Excel cells are Master labels, never Peppol bit strings.
  * Accepted rows name the IBR-138-OM … IBR-149-OM rule for each subject
  * transaction type on the row. Rejected rows already name the rule they break.
+ * IBR-177-OM: Self-billed invoice keeps a transaction set only when every
+ * selected type is Self-billed Invoice, Import of Services (RCM), Profit
+ * Margin Self-Invoice, or Import of Goods. Any other type uses Commercial invoice.
  */
+
+import {
+  INVOICE_TYPE_COMMERCIAL_INVOICE,
+  INVOICE_TYPE_SELF_BILLED_INVOICE,
+  isIbr177CompatibleInvoiceTxnPair,
+} from "./ConditionalValidation";
 
 export type MultiTxnSelectionScenario = {
   id: string;
@@ -2422,4 +2431,15 @@ for (const scenario of MULTI_TXN_SELECTION_SCENARIOS) {
   scenario.uiCreateTitle = scenario.uiCreateTitle.replace(from, to);
   scenario.uiEditTitle = scenario.uiEditTitle.replace(from, to);
   scenario.uiCopyTitle = scenario.uiCopyTitle.replace(from, to);
+}
+
+for (const scenario of MULTI_TXN_SELECTION_SCENARIOS) {
+  if (scenario.invoiceTypeCode !== INVOICE_TYPE_SELF_BILLED_INVOICE) continue;
+  const cells = [scenario.invoiceTransactionTypeCode, scenario.uiTransactionTypeCode];
+  const onlyAllowedTxnTypes = cells.every((cell) =>
+    isIbr177CompatibleInvoiceTxnPair(INVOICE_TYPE_SELF_BILLED_INVOICE, cell)
+  );
+  if (!onlyAllowedTxnTypes) {
+    scenario.invoiceTypeCode = INVOICE_TYPE_COMMERCIAL_INVOICE;
+  }
 }

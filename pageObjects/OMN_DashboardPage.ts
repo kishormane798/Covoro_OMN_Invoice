@@ -948,12 +948,28 @@ export class DashboardPage {
 
     async clickCreateInvoice(): Promise<void> {
     const createBtn = this.createInvoiceButton();
+    const editor = this.page.locator("main.invoice-content-container");
     await expect(createBtn).toBeVisible({ timeout: 30_000 });
-    await createBtn.scrollIntoViewIfNeeded().catch(() => {});
-    try {
-      await createBtn.click({ timeout: 12_000 });
-    } catch {
-      await createBtn.click({ timeout: 12_000, force: true });
+
+    const clickOnce = async () => {
+      await createBtn.scrollIntoViewIfNeeded().catch(() => {});
+      try {
+        await createBtn.click({ timeout: 12_000 });
+      } catch {
+        if (await createBtn.isVisible().catch(() => false)) {
+          await createBtn.click({ timeout: 12_000, force: true });
+        }
+      }
+    };
+
+    await clickOnce();
+    const opened = await editor
+      .waitFor({ state: "visible", timeout: 8_000 })
+      .then(() => true)
+      .catch(() => false);
+    // Click returned, but the E-Invoice list is still showing.
+    if (!opened && (await createBtn.isVisible().catch(() => false))) {
+      await clickOnce();
     }
     await this.expectCreateInvoiceEditModeLoaded();
   }

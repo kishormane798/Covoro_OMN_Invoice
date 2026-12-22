@@ -622,6 +622,7 @@ export const OMN_UI_FORMULA_CATALOG_GROUPS = [
   "Invalid inputs",
   "Non-OMR tax in accounting currency (IBT-111)",
   "Item net price and line net formulas (IBR-075-OM / IBR-071-OM)",
+  "Profit Margin Total Amount Due (IBR-082-OM)",
   // "Invoice transaction type exclusion — formula (IBR-138-OM … IBR-149-OM)", // not applied
 ] as const;
 
@@ -694,10 +695,44 @@ const lineNetFormulaRows: OmnUiCatalogRow[] = [
   },
 ];
 
+const profitMarginFormulaRows: OmnUiCatalogRow[] = invoiceFormulaTestData
+  .filter((scenario) => {
+    if (scenario.nonOmrOnly) return false;
+    const txn = String(scenario.invoiceTransactionTypeCode ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+    return (
+      txn === TXN_PROFIT_MARGIN_INVOICE.toLowerCase() ||
+      txn === TXN_PROFIT_MARGIN_SELF_INVOICE.toLowerCase()
+    );
+  })
+  .flatMap((scenario) => [
+    {
+      group: "Profit Margin Total Amount Due (IBR-082-OM)",
+      title:
+        "Given a Profit Margin invoice — When Total Amount Due equals the sum of Total Amount Including VAT — Then Save should succeed. (IBR-082-OM)",
+      mode: "run" as const,
+      kind: "formulaProfitMargin" as const,
+      formulaScenario: scenario,
+      expectsError: false,
+    },
+    {
+      group: "Profit Margin Total Amount Due (IBR-082-OM)",
+      title:
+        "Given a Profit Margin invoice — When Total Amount Due does not match the sum of Total Amount Including VAT — Then the form should show an error. (IBR-082-OM)",
+      mode: "run" as const,
+      kind: "formulaProfitMargin" as const,
+      formulaScenario: scenario,
+      expectsError: true,
+    },
+  ]);
+
 export const OMN_UI_FORMULA_CATALOG: OmnUiCatalogRow[] = [
   ...negativeFormulaRows,
   ...nonOmrFormulaRows,
   ...lineNetFormulaRows,
+  ...profitMarginFormulaRows,
   // ...txnExclusionFieldRows // IBR-138-OM … IBR-149-OM not applied
 ];
 

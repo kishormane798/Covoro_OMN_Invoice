@@ -992,7 +992,11 @@ async function enablePrecedingInvoiceMinMaxFields(
   if (rule.inputId !== OMN_UI_PRECEDING_REF_ID) {
     await invoice.replaceInput("document", OMN_UI_PRECEDING_REF_ID, "INV-PREV-MM");
   }
-  await invoice.fillDate("document", OMN_UI_PRECEDING_DATE_ID, "2026-01-15");
+  await invoice.fillDate(
+    "document",
+    OMN_UI_PRECEDING_DATE_ID,
+    formatOmnUiIssueDateValue(new Date(), "yyyy-mm-dd")
+  );
   if (rule.inputId !== OMN_UI_PRECEDING_UUID_ID) {
     await invoice.replaceInput("document", OMN_UI_PRECEDING_UUID_ID, PRECEDING_INVOICE_UUID_SAMPLE);
   }
@@ -2109,6 +2113,19 @@ async function fillOmnUiFormulaItem(
   if (!(await invoice.readInputValue("item", "unitOfMeasure"))) {
     await invoice.selectAutocomplete("item", "unitOfMeasure", OMN_UI_UNIT_OF_MEASURE);
   }
+  if (
+    txnCellIncludesProfitMargin(scenario.invoiceTransactionTypeCode ?? undefined) &&
+    !(await invoice.readInputValue("item", "profitMarginItemType", [
+      "profitMarginItemTypeCode",
+    ]))
+  ) {
+    await invoice.selectAutocomplete(
+      "item",
+      "profitMarginItemType",
+      PROFIT_MARGIN_ITEM_TYPE_SAMPLE,
+      ["profitMarginItemTypeCode"]
+    );
+  }
   if (!(await invoice.readInputValue("item", "taxRateDtls[0].taxCategory"))) {
     await invoice.selectAutocomplete(
       "item",
@@ -2214,6 +2231,55 @@ async function expectInvoiceDetailsSavedWithoutError(
   await invoice.expectSectionSavedReadOnly("invoice");
 }
 
+/** IBR-082-OM: Total Amount Due (Profit Margin) = Σ Total Amount Including VAT. */
+const OMN_UI_PROFIT_MARGIN_DUE_MISMATCH_DELTA = 12345;
+
+async function applyOmnUiProfitMarginTotalDue(
+  invoice: OMN_UIInvoiceManualPage,
+  scenario: InvoiceFormulaScenario,
+  mismatch: boolean
+): Promise<void> {
+  const expected = omnUiExpectedTotals(scenario).invoiceLineAmount;
+  const value = mismatch
+    ? expected + OMN_UI_PROFIT_MARGIN_DUE_MISMATCH_DELTA
+    : expected;
+  const inputId = OMN_UI_PROFIT_MARGIN_TOTAL_DUE.inputIds[0];
+  const altInputIds = OMN_UI_PROFIT_MARGIN_TOTAL_DUE.inputIds.slice(1);
+  await expect
+    .poll(
+      async () => !(await invoice.isInputDisabled("invoice", inputId, altInputIds)),
+      {
+        timeout: 15_000,
+        message:
+          "Total Amount Due (Profit Margin) should be editable for a Profit Margin invoice",
+      }
+    )
+    .toBe(true);
+  await invoice.replaceInput("invoice", inputId, String(value), altInputIds);
+  if (mismatch) return;
+  const typed = parseAmount(
+    await invoice.readInputValue("invoice", inputId, altInputIds)
+  );
+  expect(
+    typed,
+    `Total Amount Due (Profit Margin) should equal the sum of Total Amount Including VAT (${expected})`
+  ).not.toBeNull();
+  expect(typed as number).toBeCloseTo(expected, 3);
+}
+
+async function expectOmnUiProfitMarginTotalDueError(
+  invoice: OMN_UIInvoiceManualPage
+): Promise<void> {
+  const inputId = OMN_UI_PROFIT_MARGIN_TOTAL_DUE.inputIds[0];
+  const altInputIds = OMN_UI_PROFIT_MARGIN_TOTAL_DUE.inputIds.slice(1);
+  const fieldError = await invoice.readFieldError("invoice", inputId, altInputIds);
+  const sectionError = await readInvoiceDetailsErrorText(invoice);
+  expect(
+    Boolean(fieldError || sectionError),
+    "expected a form error when Total Amount Due (Profit Margin) does not match the sum of Total Amount Including VAT"
+  ).toBe(true);
+}
+
 async function runOmnUiFormulaCatalogScenario(
   page: Page,
   entry: OmnUiEntry,
@@ -2235,6 +2301,23 @@ async function runOmnUiFormulaCatalogScenario(
       invoice,
       scenario.invoiceTransactionTypeCode || TXN_PROFIT_MARGIN_INVOICE
     );
+    // IBR-175-OM: Profit Margin Invoice needs preceding reference and UUID
+    // before Document Details can Save.
+    await writeText(invoice, entry, "document", OMN_UI_PRECEDING_REF_ID, "PREV-OMN-001");
+    await writeDate(
+      invoice,
+      entry,
+      "document",
+      OMN_UI_PRECEDING_DATE_ID,
+      formatOmnUiIssueDateValue(new Date(), "yyyy-mm-dd")
+    );
+    await writeText(
+      invoice,
+      entry,
+      "document",
+      OMN_UI_PRECEDING_UUID_ID,
+      PRECEDING_INVOICE_UUID_SAMPLE
+    );
   } else if (row.kind === "formulaNonOmr") {
     await selectAedOrUsdInvoiceCurrency(invoice);
     await invoice.expectInputDisabled("document", "currExchangeRate", false);
@@ -2248,14 +2331,21 @@ async function runOmnUiFormulaCatalogScenario(
   await invoice.clickSectionCommit("document", entry);
   await invoice.expectSectionSavedReadOnly("document");
 
+  // IBR-082-OM mismatch is on Invoice Details. The item line itself is valid.
+  const expectItemSaved =
+    row.kind === "formulaProfitMargin" ? true : !row.expectsError;
   await fillOmnUiFormulaItem(
     invoice,
     entry,
     (row.formulaFirstScenario ?? scenario) as InvoiceFormulaScenario,
     isOmnUiPrefilledLineItemEntry(entry),
-    !row.expectsError
+    expectItemSaved
   );
-  if (row.expectsError && (await invoice.itemModal().isVisible().catch(() => false))) {
+  if (
+    row.expectsError &&
+    row.kind !== "formulaProfitMargin" &&
+    (await invoice.itemModal().isVisible().catch(() => false))
+  ) {
     await expectAnyFormulaError(invoice, scenario as InvoiceFormulaScenario);
     await invoice.expectSectionNotSaved("item", entry);
     return;
@@ -2289,10 +2379,21 @@ async function runOmnUiFormulaCatalogScenario(
       scenario as InvoiceFormulaScenario
     );
   }
+  if (row.kind === "formulaProfitMargin") {
+    await applyOmnUiProfitMarginTotalDue(
+      invoice,
+      scenario as InvoiceFormulaScenario,
+      Boolean(row.expectsError)
+    );
+  }
   await commitSection(invoice, "invoice", entry);
 
   if (row.expectsError) {
-    await expectAnyFormulaError(invoice, scenario as InvoiceFormulaScenario);
+    if (row.kind === "formulaProfitMargin") {
+      await expectOmnUiProfitMarginTotalDueError(invoice);
+    } else {
+      await expectAnyFormulaError(invoice, scenario as InvoiceFormulaScenario);
+    }
     await invoice.expectSectionNotSaved("invoice", entry);
     return;
   }
@@ -2905,7 +3006,12 @@ async function writeDate(
     await leaveOrClearEmpty(invoice, entry, section, inputId, [], "date");
     return;
   }
-  await invoice.fillDate(section, inputId, literal);
+  // Preceding Invoice Issue Date: pick today so the calendar does not step months.
+  const dateValue =
+    inputId === OMN_UI_PRECEDING_DATE_ID
+      ? formatOmnUiIssueDateValue(new Date(), "yyyy-mm-dd")
+      : literal;
+  await invoice.fillDate(section, inputId, dateValue);
 }
 
 async function fillAddressBlock(
@@ -2968,6 +3074,36 @@ async function expectPrecedingInvoiceEnablement(
   }
 }
 
+/**
+ * Period start is today, matching the issue date just written.
+ * The end-date calendar disables every day except today once that start is set,
+ * so the end date is today as well. 17 Dec 2026 → 2026-12-17 .. 2026-12-17.
+ */
+async function applySummaryOrContinuousInvoicingPeriod(
+  invoice: OMN_UIInvoiceManualPage
+): Promise<void> {
+  let enabled = false;
+  try {
+    await expect
+      .poll(async () => !(await invoice.isInputDisabled("document", "invStartDate")), {
+        timeout: 8_000,
+      })
+      .toBe(true);
+    enabled = true;
+  } catch {
+    enabled = false;
+  }
+  if (!enabled) return;
+
+  const now = new Date();
+  const yyyy = now.getFullYear();
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const dd = String(now.getDate()).padStart(2, "0");
+  const today = `${yyyy}-${mm}-${dd}`;
+  await invoice.fillDate("document", "invStartDate", today);
+  await invoice.fillDate("document", "invEndDate", today);
+}
+
 /** Excel applyTxnExclusionCompanions — fill only fields the scenario did not set (including explicit empty). */
 async function applyTxnDocumentCompanions(
   invoice: OMN_UIInvoiceManualPage,
@@ -2983,13 +3119,18 @@ async function applyTxnDocumentCompanions(
     scenario.periodStart === undefined &&
     scenario.periodEnd === undefined
   ) {
-    await writeDate(invoice, entry, "document", "invStartDate", "2026-01-01");
-    await writeDate(invoice, entry, "document", "invEndDate", "2026-01-31");
+    await applySummaryOrContinuousInvoicingPeriod(invoice);
   }
 
   if (has(TXN_PROFIT_MARGIN_INVOICE) && scenario.precedingInvoiceReference === undefined) {
     await writeText(invoice, entry, "document", OMN_UI_PRECEDING_REF_ID, "PREV-OMN-001");
-    await writeDate(invoice, entry, "document", OMN_UI_PRECEDING_DATE_ID, "2026-06-01");
+    await writeDate(
+      invoice,
+      entry,
+      "document",
+      OMN_UI_PRECEDING_DATE_ID,
+      formatOmnUiIssueDateValue(new Date(), "yyyy-mm-dd")
+    );
     await writeText(invoice, entry, "document", OMN_UI_PRECEDING_UUID_ID, PRECEDING_INVOICE_UUID_SAMPLE);
   }
 
@@ -3074,7 +3215,13 @@ async function applyCreditNoteDocumentCompanions(
   if (scenario.precedingInvoiceIssueDate === undefined) {
     const current = await invoice.readInputValue("document", OMN_UI_PRECEDING_DATE_ID);
     if (!current) {
-      await writeDate(invoice, entry, "document", OMN_UI_PRECEDING_DATE_ID, "2026-01-15");
+      await writeDate(
+        invoice,
+        entry,
+        "document",
+        OMN_UI_PRECEDING_DATE_ID,
+        formatOmnUiIssueDateValue(new Date(), "yyyy-mm-dd")
+      );
     }
   }
   if (scenario.precedingInvoiceUuid === undefined) {

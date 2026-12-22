@@ -535,16 +535,78 @@ export class OMN_UIInvoiceManualPage {
       await expect(popper).toBeHidden({ timeout: 15_000 });
       return;
     }
-    await hidden.evaluate((el, value) => {
-      const input = el as HTMLInputElement;
-      const descriptor = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        "value"
+    await this.pickCalendarDate(root, isoDate);
+  }
+
+  /** Open this field's calendar and choose the day. Hidden-input writes leave YYYY-MM-DD in place. */
+  private async pickCalendarDate(root: Locator, isoDate: string): Promise<void> {
+    const [yearText, monthText, dayText] = isoDate.split("-");
+    const year = Number(yearText);
+    const month = Number(monthText);
+    const day = Number(dayText);
+    const popper = this.page.locator(".MuiPickerPopper-root").last();
+    if (!(await popper.isVisible().catch(() => false))) {
+      await root.getByRole("button", { name: /Choose date/i }).click({ timeout: 15_000 });
+    }
+    await expect(popper).toBeVisible({ timeout: 15_000 });
+    const wanted = new Date(year, month - 1, day).toLocaleDateString("en-US", {
+      month: "long",
+      year: "numeric",
+    });
+    // MUI keeps adjacent months in one grid. Day text "10" matches every slide.
+    // data-timestamp is local midnight, so 10 Jan 2026 is one button.
+    const stamp = new Date(year, month - 1, day).getTime();
+    const dayButton = popper.locator(`button.MuiPickersDay-root[data-timestamp="${stamp}"]`);
+    for (let step = 0; step < 24; step++) {
+      if ((await dayButton.count()) === 1 && (await dayButton.isVisible().catch(() => false))) {
+        break;
+      }
+      const header = await this.visibleCalendarHeader(popper);
+      if (header === wanted && (await dayButton.count()) === 1) break;
+      const headerDate = Date.parse(`${header} 1`);
+      const goNext = Number.isNaN(headerDate) || headerDate < new Date(year, month - 1, 1).getTime();
+      const moved = await this.clickVisibleCalendarNav(
+        popper,
+        goNext ? /Next month/i : /Previous month/i
       );
-      descriptor?.set?.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.dispatchEvent(new Event("change", { bubbles: true }));
-    }, isoDate);
+      if (!moved) break;
+    }
+    await expect(dayButton, `calendar day ${isoDate} should be visible`).toBeVisible({
+      timeout: 10_000,
+    });
+    if (await dayButton.isDisabled()) {
+      throw new Error(
+        `calendar day ${isoDate} is disabled. Only enabled days in ${wanted} can be selected.`
+      );
+    }
+    await dayButton.click();
+    await expect(popper).toBeHidden({ timeout: 15_000 });
+  }
+
+  /** First visible month label. Several slides share `.MuiPickersCalendarHeader-label`. */
+  private async visibleCalendarHeader(popper: Locator): Promise<string> {
+    const headers = popper.locator(".MuiPickersCalendarHeader-label");
+    const count = await headers.count();
+    for (let i = 0; i < count; i++) {
+      const header = headers.nth(i);
+      if (!(await header.isVisible().catch(() => false))) continue;
+      return (await header.innerText()).replace(/\s+/g, " ").trim();
+    }
+    return "";
+  }
+
+  /** Click the visible month arrow. Hidden slides also expose Next/Previous. */
+  private async clickVisibleCalendarNav(popper: Locator, name: RegExp): Promise<boolean> {
+    const buttons = popper.getByRole("button", { name });
+    const count = await buttons.count();
+    for (let i = 0; i < count; i++) {
+      const button = buttons.nth(i);
+      if (!(await button.isVisible().catch(() => false))) continue;
+      if (await button.isDisabled().catch(() => true)) continue;
+      await button.click({ timeout: 5_000 });
+      return true;
+    }
+    return false;
   }
 
   async fillDateById(inputId: string, isoDate: string): Promise<void> {
@@ -850,10 +912,18 @@ export class OMN_UIInvoiceManualPage {
     await this.closeInvTxnTypeListbox();
     const chips = this.invTxnTypeRoot.locator(".MuiAutocomplete-tag");
     for (const label of wanted) {
-      await expect(
-        chips.filter({ hasText: label }).first(),
-        `invTxnType chip "${label}" should remain after closing the listbox`
-      ).toBeVisible({ timeout: 10_000 });
+      const chip = chips.filter({ hasText: label }).first();
+      if (await chip.isVisible().catch(() => false)) continue;
+      // MUI limitTags collapses the rest into "+1". The option stays selected.
+      await this.openInvTxnTypeListbox();
+      const selected = await (await this.autocompleteOption(this.invTxnTypeListbox, label))
+        .first()
+        .getAttribute("aria-selected");
+      await this.closeInvTxnTypeListbox();
+      expect(
+        selected,
+        `invTxnType "${label}" should remain selected after closing the listbox`
+      ).toBe("true");
     }
   }
 

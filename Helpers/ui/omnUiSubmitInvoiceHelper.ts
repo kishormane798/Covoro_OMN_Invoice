@@ -427,7 +427,12 @@ async function fillMappedField(
     return;
   }
   if (field.kind === "date") {
-    await invoice.fillDate(field.section, field.inputId, value, alts);
+    const dateValue =
+      inputId === "proceedingDtls[0].invoiceIssueDate" ||
+      alts.includes("proceedingDtls[0].invoiceIssueDate")
+        ? todayIso()
+        : value;
+    await invoice.fillDate(field.section, field.inputId, dateValue, alts);
     return;
   }
   await invoice.replaceInput(field.section, field.inputId, value, alts);
