@@ -3007,9 +3007,18 @@ async function writeDate(
     return;
   }
   // Preceding Invoice Issue Date: pick today so the calendar does not step months.
+  // Current: write the scenario / Excel period date (for example 2026-01-01 / 2026-01-31).
+  // const dateValue =
+  //   inputId === OMN_UI_PRECEDING_DATE_ID
+  //     ? formatOmnUiIssueDateValue(new Date(), "yyyy-mm-dd")
+  //     : literal;
+  // Today set point: invoicing period start and end use the same day as the issue date.
+  const todayIso = formatOmnUiIssueDateValue(new Date(), "yyyy-mm-dd");
   const dateValue =
-    inputId === OMN_UI_PRECEDING_DATE_ID
-      ? formatOmnUiIssueDateValue(new Date(), "yyyy-mm-dd")
+    inputId === OMN_UI_PRECEDING_DATE_ID ||
+    inputId === "invStartDate" ||
+    inputId === "invEndDate"
+      ? todayIso
       : literal;
   await invoice.fillDate(section, inputId, dateValue);
 }

@@ -200,9 +200,10 @@ function isInvoicingPeriodInput(inputId: string, alts: readonly string[]): boole
 }
 
 /**
- * Create Invoice submit UI — period start is today (the issue date just written).
- * Period end is 31 December of that same year.
- * 8 Dec 2026 → 2026-12-08 .. 2026-12-31. 15 Jan 2027 → 2027-01-15 .. 2027-12-31.
+ * Create Invoice submit UI — period start and end are today (the issue date just written).
+ * Current: period end was 31 December of that same year
+ * (8 Dec 2026 → 2026-12-08 .. 2026-12-31).
+ * Today set point: 23 Dec 2026 → 2026-12-23 .. 2026-12-23.
  * Both Excel period cells empty → leave the controls alone.
  */
 async function applyUiSubmitInvoicingPeriod(
@@ -217,7 +218,8 @@ async function applyUiSubmitInvoicingPeriod(
   if (!enabled) return;
 
   const start = todayIso();
-  const end = `${start.slice(0, 4)}-12-31`;
+  // const end = `${start.slice(0, 4)}-12-31`;
+  const end = todayIso();
   await invoice.fillDate("document", "invStartDate", start);
   await invoice.fillDate("document", "invEndDate", end);
 }
